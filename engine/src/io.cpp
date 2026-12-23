@@ -10,94 +10,86 @@
 
 #include <nlohmann/json.hpp>
 
-
 namespace apexbench {
-
     namespace {
 
-        using Json = nlohmann::json;
-        using OrderedJson = nlohmann::ordered_json;
+    using Json = nlohmann::json;
+    using OrderedJson = nlohmann::ordered_json;
 
-        Json read_json_file(const std::filesystem::path& path) {
-
-            std::ifstream file(path);
-            if (!file.is_open()) {
-                throw std::runtime_error("No se pudo abrir el archivo JSON: " + path.string());
-            }
-            try {
-                return Json::parse(file);
-            } catch (const Json::parse_error& err){
-                throw std::runtime_error (
-                    "Error de sintaxis JSON en " + path.string() + ": " + err.what()
-                );
-            }
+    Json read_json_file(const std::filesystem::path& path) {
+        std::ifstream file(path);
+        if (!file.is_open()) {
+            throw std::runtime_error("No se pudo abrir el archivo JSON: " + path.string());
         }
-    };
+        try {
+            return Json::parse(file);
+        } catch (const Json::parse_error& err) {
+            throw std::runtime_error(
+                "Error de sintaxis JSON en " + path.string() + ": " + err.what()
+            );
+        }
+    }
 
     const Json& require_object(
         const Json& parent,
-        const std::string& key,
-        const std::string& context
-        ) {
+        std::string key,
+        std::string context
+    ) {
         if (!parent.contains(key) || !parent.at(key).is_object()) {
             throw std::runtime_error(context + ": falta objeto requerido '" + key + "'");
         }
         return parent.at(key);
-    };
+    }
 
     const Json& require_array(
-
         const Json& parent,
-        const std::string& key,
-        const std::string& context
-        ) {
-
+        std::string key,
+        std::string context
+    ) {
         if (!parent.contains(key) || !parent.at(key).is_array()) {
-        throw std::runtime_error(context + ": falta arreglo requerido '" + key + "'");
+            throw std::runtime_error(context + ": falta arreglo requerido '" + key + "'");
+        }
+        return parent.at(key);
     }
-    return parent.at(key);
-    };
 
     std::string require_string(
-
         const Json& parent,
         const std::string& key,
         const std::string& context
-        ) {
+    ) {
         if (!parent.contains(key) || !parent.at(key).is_string()) {
-        throw std::runtime_error(context + ": falta texto requerido '" + key + "'");
+            throw std::runtime_error(context + ": falta texto requerido '" + key + "'");
+        }
+        return parent.at(key).get<std::string>();
     }
-    return parent.at(key).get<std::string>();
-    };
 
     double require_double(
         const Json& parent,
         const std::string& key,
         const std::string& context
-        ) {
+    ) {
         if (!parent.contains(key) || !parent.at(key).is_number()) {
-        throw std::runtime_error(context + ": falta numero requerido '" + key + "'");
+            throw std::runtime_error(context + ": falta numero requerido '" + key + "'");
         }
         const double value = parent.at(key).get<double>();
         if (!std::isfinite(value)) {
-        throw std::runtime_error(context + ": valor no finito en '" + key + "'");
+            throw std::runtime_error(context + ": valor no finito en '" + key + "'");
         }
         return value;
-    };
+    }
 
     bool require_bool(
         const Json& parent,
         const std::string& key,
         const std::string& context
-        ) {
+    ) {
         if (!parent.contains(key) || !parent.at(key).is_boolean()) {
-        throw std::runtime_error(context + ": falta booleano requerido '" + key + "'");
+            throw std::runtime_error(context + ": falta booleano requerido '" + key + "'");
         }
         return parent.at(key).get<bool>();
-    };
+    }
 
     SegmentType parse_segment_type(const std::string& raw, const std::string& context) {
-
         if (raw == "straight") {
             return SegmentType::Straight;
         }
@@ -108,16 +100,16 @@ namespace apexbench {
             return SegmentType::RightCorner;
         }
         throw std::runtime_error(
-        context + ": tipo de segmento invalido '" + raw + "' (usa straight, left_corner o right_corner)"
+            context + ": tipo de segmento invalido '" + raw +
+            "' (usa straight, left_corner o right_corner)"
         );
-    };
+    }
 
     void ensure_parent_dir(const std::filesystem::path& path) {
-
-         if (!path.parent_path().empty()) {
-        std::filesystem::create_directories(path.parent_path());
+        if (!path.parent_path().empty()) {
+            std::filesystem::create_directories(path.parent_path());
         }
-    };
+    }
 
     void validate_vehicle(const VehicleConfig& v, const std::string& context) {
         if (v.schema_version != "1.0") {
@@ -148,12 +140,12 @@ namespace apexbench {
             throw std::runtime_error(context + ": max_power_w y max_speed_mps deben ser mayores que 0");
         }
         if (v.drivetrain_efficiency <= 0.0 || v.drivetrain_efficiency > 1.0) {
-            throw std::runtime_error(context + ": drivetrain_efficiency debe estar entre 0 y 1");
+            throw std::runtime_error(context + ": drivetrain_efficiency debe estar en (0, 1]");
         }
         if (v.rolling_resistance_coeff < 0.0) {
             throw std::runtime_error(context + ": rolling_resistance_coeff debe ser >= 0");
         }
-    };
+    }
 
     void validate_track(const TrackConfig& t, const std::string& context) {
         if (t.schema_version != "1.0") {
@@ -170,50 +162,49 @@ namespace apexbench {
         }
     }
 
+    } 
+
     VehicleConfig load_vehicle_json(const std::filesystem::path& path) {
-        
         const Json j = read_json_file(path);
         const std::string context = path.string();
 
         if (!j.is_object()) {
             throw std::runtime_error(context + ": la raiz del JSON debe ser un objeto");
-        }   
+        }
 
         const Json& aero = require_object(j, "aero", context);
         const Json& tires = require_object(j, "tires", context);
         const Json& powertrain = require_object(j, "powertrain", context);
 
         VehicleConfig v{};
-            v.schema_version = require_string(j, "schema_version", context);
-            v.name = require_string(j, "name", context);
-            v.mass_kg = require_double(j, "mass_kg", context);
-            v.wheelbase_m = require_double(j, "wheelbase_m", context);
-            v.cg_height_m = require_double(j, "cg_height_m", context);
-            v.front_weight_dist = require_double(j, "front_weight_dist", context);
-            v.track_front_m = require_double(j, "track_front_m", context);
-            v.track_rear_m = require_double(j, "track_rear_m", context);
+        v.schema_version = require_string(j, "schema_version", context);
+        v.name = require_string(j, "name", context);
+        v.mass_kg = require_double(j, "mass_kg", context);
+        v.wheelbase_m = require_double(j, "wheelbase_m", context);
+        v.cg_height_m = require_double(j, "cg_height_m", context);
+        v.front_weight_dist = require_double(j, "front_weight_dist", context);
+        v.track_front_m = require_double(j, "track_front_m", context);
+        v.track_rear_m = require_double(j, "track_rear_m", context);
 
-            v.frontal_area_m2 = require_double(aero, "frontal_area_m2", context + " [aero]");
-            v.cl = require_double(aero, "cl", context + " [aero]");
-            v.cd = require_double(aero, "cd", context + " [aero]");
-            v.aero_balance_front = require_double(aero, "aero_balance_front", context + " [aero]");
+        v.frontal_area_m2 = require_double(aero, "frontal_area_m2", context + " [aero]");
+        v.cl = require_double(aero, "cl", context + " [aero]");
+        v.cd = require_double(aero, "cd", context + " [aero]");
+        v.aero_balance_front = require_double(aero, "aero_balance_front", context + " [aero]");
 
-            v.mu_lat = require_double(tires, "mu_lat", context + " [tires]");
-            v.mu_long_accel = require_double(tires, "mu_long_accel", context + " [tires]");
-            v.mu_long_brake = require_double(tires, "mu_long_brake", context + " [tires]");
+        v.mu_lat = require_double(tires, "mu_lat", context + " [tires]");
+        v.mu_long_accel = require_double(tires, "mu_long_accel", context + " [tires]");
+        v.mu_long_brake = require_double(tires, "mu_long_brake", context + " [tires]");
 
-            v.max_power_W = require_double(powertrain, "max_power_w", context + " [powertrain]");
-            v.drivetrain_efficiency = require_double(powertrain, "drivetrain_efficiency", context + " [powertrain]");
-            v.max_speed_mps = require_double(powertrain, "max_speed_mps", context + " [powertrain]");
-            v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", context + " [powertrain]");
+        v.max_power_W = require_double(powertrain, "max_power_w", context + " [powertrain]");
+        v.drivetrain_efficiency = require_double(powertrain, "drivetrain_efficiency", context + " [powertrain]");
+        v.max_speed_mps = require_double(powertrain, "max_speed_mps", context + " [powertrain]");
+        v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", context + " [powertrain]");
 
         validate_vehicle(v, context);
         return v;
-
-    };
+    }
 
     TrackConfig load_track_json(const std::filesystem::path& path) {
-
         const Json j = read_json_file(path);
         const std::string context = path.string();
 
@@ -234,11 +225,10 @@ namespace apexbench {
             const std::string seg_ctx = context + " [segments[" + std::to_string(i) + "]]";
             const Json& item = segments_json.at(i);
             if (!item.is_object()) {
-            throw std::runtime_error(seg_ctx + ": cada segmento debe ser un objeto");
-            
-        }
+                throw std::runtime_error(seg_ctx + ": cada segmento debe ser un objeto");
+            }
 
-        TrackSegment seg{};
+            TrackSegment seg{};
             seg.name = require_string(item, "name", seg_ctx);
             seg.type = parse_segment_type(require_string(item, "type", seg_ctx), seg_ctx);
             seg.length_m = require_double(item, "length_m", seg_ctx);
@@ -263,10 +253,9 @@ namespace apexbench {
 
         validate_track(t, context);
         return t;
-    };
+    }
 
     TrackGeometry discretize_track(const TrackConfig& track, double target_ds_m) {
-
         if (!std::isfinite(target_ds_m) || target_ds_m <= 0.0) {
             throw std::runtime_error("El paso de discretizacion target_ds_m debe ser mayor que 0");
         }
@@ -325,21 +314,18 @@ namespace apexbench {
         geom.end_heading_rad = heading;
         geom.closure_error_m = std::hypot(x, y);
         return geom;
-
-    };
+    }
 
     void write_track_csv(
-
         const std::filesystem::path& path,
         const TrackGeometry& geometry
     ) {
-
-            ensure_parent_dir(path);
-            std::ofstream out(path);
-            if (!out.is_open()) {
+        ensure_parent_dir(path);
+        std::ofstream out(path);
+        if (!out.is_open()) {
             throw std::runtime_error("No se pudo crear el archivo CSV: " + path.string());
-            }
-        
+        }
+
         out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale\n";
         out << std::fixed << std::setprecision(6);
 
@@ -361,11 +347,65 @@ namespace apexbench {
         }
     }
 
+    void write_telemetry_csv(
+        const std::filesystem::path& path,
+        const SimulationResult& result
+    ) {
+        ensure_parent_dir(path);
+        std::ofstream out(path);
+        if (!out.is_open()) {
+            throw std::runtime_error("No se pudo crear el archivo CSV de telemetria: " + path.string());
+        }
+
+        out << "index,segment_index,s_m,ds_m,time_s,dt_s,x_m,y_m,heading_rad,"
+            << "curvature_1pm,grip_scale,v_apex_mps,v_fwd_mps,v_bwd_mps,v_mps,v_kph,"
+            << "ax_mps2,ay_mps2,g_long,g_lat,g_total,downforce_n,drag_n,normal_load_n,"
+            << "fx_tire_n,throttle,brake,phase\n";
+        out << std::fixed << std::setprecision(6);
+
+        for (const TelemetrySample& s : result.samples) {
+            out << s.index << ','
+                << s.segment_index << ','
+                << s.s_m << ','
+                << s.ds_m << ','
+                << s.time_s << ','
+                << s.dt_s << ','
+                << s.x_m << ','
+                << s.y_m << ','
+                << s.heading_rad << ','
+                << s.curvature_1pm << ','
+                << s.grip_scale << ','
+                << s.v_apex_mps << ','
+                << s.v_fwd_mps << ','
+                << s.v_bwd_mps << ','
+                << s.v_mps << ','
+                << s.v_kph << ','
+                << s.ax_mps2 << ','
+                << s.ay_mps2 << ','
+                << s.g_long << ','
+                << s.g_lat << ','
+                << s.g_total << ','
+                << s.downforce_N << ','
+                << s.drag_N << ','
+                << s.normal_load_N << ','
+                << s.fx_tire_N << ','
+                << s.throttle << ','
+                << s.brake << ','
+                << s.phase << '\n';
+        }
+
+        out.flush();
+        if (!out.good()) {
+            throw std::runtime_error("Error al escribir el archivo CSV de telemetria: " + path.string());
+        }
+    }
+
     void write_summary_json(
         const std::filesystem::path& path,
         const VehicleConfig& vehicle,
         const TrackConfig& track,
         const TrackGeometry& geometry,
+        const SimulationResult& result,
         double target_ds_m
     ) {
         ensure_parent_dir(path);
@@ -374,10 +414,10 @@ namespace apexbench {
             throw std::runtime_error("No se pudo crear el archivo JSON de salida: " + path.string());
         }
 
+        const SimulationSummary& sim = result.summary;
         OrderedJson summary = {
-
             {"schema_version", "1.0"},
-            {"stage", "geometry_bootstrap"},
+            {"stage", "point_mass_3pass"},
             {"vehicle", {
                 {"name", vehicle.name},
                 {"mass_kg", vehicle.mass_kg},
@@ -400,15 +440,30 @@ namespace apexbench {
                 {"end_y_m", geometry.end_y_m},
                 {"end_heading_rad", geometry.end_heading_rad},
                 {"closure_error_m", geometry.closure_error_m}
+            }},
+            {"simulation", {
+                {"lap_time_s", sim.lap_time_s},
+                {"avg_speed_mps", sim.avg_speed_mps},
+                {"avg_speed_kph", sim.avg_speed_kph},
+                {"max_speed_mps", sim.max_speed_mps},
+                {"max_speed_kph", sim.max_speed_kph},
+                {"min_speed_mps", sim.min_speed_mps},
+                {"min_speed_kph", sim.min_speed_kph},
+                {"peak_lat_g", sim.peak_lat_g},
+                {"peak_accel_g", sim.peak_accel_g},
+                {"peak_brake_g", sim.peak_brake_g},
+                {"accel_fraction", sim.accel_fraction},
+                {"braking_fraction", sim.braking_fraction},
+                {"corner_limit_fraction", sim.corner_limit_fraction},
+                {"top_speed_fraction", sim.top_speed_fraction}
             }}
         };
 
         out << summary.dump(2) << '\n';
         out.flush();
-            if (!out.good()) {
-                throw std::runtime_error("Error al escribir el archivo JSON de salida: " + path.string());
-            }
-
+        if (!out.good()) {
+            throw std::runtime_error("Error al escribir el archivo JSON de salida: " + path.string());
+        }
     }
 
-}
+} 

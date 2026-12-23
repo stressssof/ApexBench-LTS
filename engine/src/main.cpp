@@ -1,48 +1,135 @@
-#include "apexbench/json_io.hpp"
+#include <cmath>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+#include "apexbench/io.hpp"
 #include "apexbench/solver.hpp"
 #include "apexbench/types.hpp"
 
-#include <exception>
-#include <filesystem>
-#include <iostream>
+namespace {
 
-int main(int argc, char* argv[]) {
-    if (argc < 3) {
-        std::cerr << "Uso: " << argv[0]
-                  << " <vehicle.json> <track.json> [output_dir]\n";
-        return 1;
+    struct CliOptions {
+        std::filesystem::path vehicle_path = "data/vehicles/fsae_baseline.json";
+        std::filesystem::path track_path = "data/tracks/oval_test.json";
+        std::filesystem::path out_csv = "output/track_discretized.csv";
+        std::filesystem::path out_telemetry = "output/telemetry.csv";
+        std::filesystem::path out_json = "output/summary.json";
+        double target_ds_m = 1.0;
+        bool show_help = false;
+    };
+
+    double parse_positive_double(const std::string& raw, const std::string& flag) {
+        std::size_t consumed = 0;
+        const double value = std::stod(raw, &consumed);
+        if (consumed != raw.size() || !std::isfinite(value) || value <= 0.0) {
+            throw std::runtime_error("Valor invalido para " + flag + ": " + raw);
+        }
+        return value;
     }
 
-    const std::filesystem::path vehicle_path = argv[1];
-    const std::filesystem::path track_path = argv[2];
-    const std::filesystem::path output_dir = (argc >= 4) ? argv[3] : "engine/output";
+    CliOptions parse_args(int argc, char* argv[]) {
+        CliOptions opts{};
 
+        for (int i = 1; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--help" || arg == "-h") {
+                opts.show_help = true;
+                return opts;
+            }
+            if (i + 1 >= argc) {
+                throw std::runtime_error("Falta el valor para la opcion: " + arg);
+            }
+
+            const std::string val = argv[++i];
+            if (arg == "--vehicle") {
+                opts.vehicle_path = val;
+            } else if (arg == "--track") {
+                opts.track_path = val;
+            } else if (arg == "--ds") {
+                opts.target_ds_m = parse_positive_double(val, arg);
+            } else if (arg == "--out-csv") {
+                opts.out_csv = val;
+            } else if (arg == "--out-telemetry") {
+                opts.out_telemetry = val;
+            } else if (arg == "--out-json") {
+                opts.out_json = val;
+            } else {
+                throw std::runtime_error("Opcion desconocida: " + arg);
+            }
+        }
+
+        return opts;
+    }
+
+    void print_help() {
+        std::cout
+            << "ApexBench-LTS Engine (punto-masa 3 pasadas)\n"
+            << "Uso:\n"
+            << "  apexbench_engine [opciones]\n\n"
+            << "Opciones:\n"
+            << "  --vehicle <ruta>        JSON del vehiculo (default: data/vehicles/fsae_baseline.json)\n"
+            << "  --track <ruta>          JSON del circuito (default: data/tracks/oval_test.json)\n"
+            << "  --ds <metros>           Paso objetivo de discretizacion (default: 1.0)\n"
+            << "  --out-csv <ruta>        CSV de pista discretizada (default: output/track_discretized.csv)\n"
+            << "  --out-telemetry <ruta>  CSV de telemetria LTS (default: output/telemetry.csv)\n"
+            << "  --out-json <ruta>       JSON de resumen (default: output/summary.json)\n"
+            << "  --help, -h              Muestra esta ayuda\n";
+    }
+
+} 
+
+int main(int argc, char* argv[]) {
     try {
-        const apexbench::VehicleParams vehicle = apexbench::load_vehicle_json(vehicle_path);
-        const apexbench::Track track = apexbench::load_track_json(track_path);
+        const CliOptions opts = parse_args(argc, argv);
+        if (opts.show_help) {
+            print_help();
+            return 0;
+        }
 
-        apexbench::SimulationConfig config;
-        config.step_m = 1.0;
+        const apexbench::VehicleConfig vehicle = apexbench::load_vehicle_json(opts.vehicle_path);
+        const apexbench::TrackConfig track = apexbench::load_track_json(opts.track_path);
+        const apexbench::TrackGeometry geometry = apexbench::discretize_track(track, opts.target_ds_m);
+        const apexbench::SimulationResult result = apexbench::solve_point_mass_3pass(vehicle, track, geometry);
 
-        const apexbench::SimulationResult result =
-            apexbench::run_baseline_check(vehicle, track, config);
+        apexbench::write_track_csv(opts.out_csv, geometry);
+        apexbench::write_telemetry_csv(opts.out_telemetry, result);
+        apexbench::write_summary_json(opts.out_json, vehicle, track, geometry, result, opts.target_ds_m);
 
-        const std::filesystem::path csv_path = output_dir / "telemetry_baseline.csv";
-        const std::filesystem::path json_path = output_dir / "telemetry_baseline.json";
+        const apexbench::SimulationSummary& sim = result.summary;
+        std::cout << "=== ApexBench-LTS Engine (3-Pass Point Mass) ===\n";
+        std::cout << std::fixed << std::setprecision(2);
+        std::cout << "Vehiculo      : " << vehicle.name
+                << " (" << vehicle.mass_kg << " kg, "
+                << (vehicle.max_power_W / 1000.0) << " kW)\n";
+        std::cout << "Circuito      : " << track.name
+                << " (" << track.segments.size() << " segmentos, "
+                << geometry.total_length_m << " m)\n";
+        std::cout << "Discretizacion: " << geometry.points.size()
+                << " puntos (ds objetivo = " << opts.target_ds_m << " m)\n";
 
-        apexbench::export_result_csv(result, csv_path);
-        apexbench::export_result_json(result, json_path);
+        if (track.closed_loop) {
+            std::cout << std::scientific << std::setprecision(3);
+            std::cout << "Error cierre  : " << geometry.closure_error_m << " m\n";
+        }
 
-        std::cout << "Vehiculo: " << vehicle.name << " (" << vehicle.mass_kg << " kg)\n";
-        std::cout << "Pista: " << track.name << " (" << track.segments.size() << " segmentos)\n";
-        std::cout << "Longitud total: " << result.total_distance_m << " m\n";
-        std::cout << "Muestras discretizadas: " << result.samples.size() << '\n';
-        std::cout << "CSV exportado: " << csv_path.string() << '\n';
-        std::cout << "JSON exportado: " << json_path.string() << '\n';
+        std::cout << std::fixed << std::setprecision(3);
+        std::cout << "Tiempo vuelta : " << sim.lap_time_s << " s\n";
+        std::cout << std::setprecision(2);
+        std::cout << "Vel. promedio : " << sim.avg_speed_mps << " m/s (" << sim.avg_speed_kph << " km/h)\n";
+        std::cout << "Vel. min/max  : " << sim.min_speed_mps << " / " << sim.max_speed_mps
+                << " m/s (" << sim.min_speed_kph << " / " << sim.max_speed_kph << " km/h)\n";
+        std::cout << "Pico G lat    : " << sim.peak_lat_g << " G\n";
+        std::cout << "Pico G acc/fr : +" << sim.peak_accel_g << " / -" << sim.peak_brake_g << " G\n";
+        std::cout << "Telemetria    : " << opts.out_telemetry.string() << '\n';
+        std::cout << "Resumen JSON  : " << opts.out_json.string() << '\n';
+        return 0;
     } catch (const std::exception& ex) {
         std::cerr << "[ERROR] " << ex.what() << '\n';
         return 1;
     }
-
-    return 0;
 }
