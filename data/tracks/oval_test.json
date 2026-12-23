@@ -1,0 +1,43 @@
+{
+    "name" : "Oval test Track",
+
+    "step_m" : 1,
+
+    "segments" : [
+        {
+            "name" : "Recta Principal",
+
+            "length_m" : 150,
+
+            "curvature_1_m" : 0 
+        },
+
+        {
+
+            "name" : "Curva 1 (R=15m)",
+
+            "length_m" : 47.12,
+
+            "curvature_1_m" : 0.0667
+
+        },
+
+        {
+
+            "name" : "Recta Trasera",
+
+            "length_m" : 150,
+
+            "curvature_1_m" : 0
+        },
+
+        {
+
+             "name" : "Curva 2 (R=15m)",
+
+            "length_m" : 47.12,
+
+            "curvature_1_m" : 0.0667
+        }
+    ]
+}

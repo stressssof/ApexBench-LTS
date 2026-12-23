@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "id": "fsae_base",
+  "name": "FSAE Base Monoplaza",
+  "mass_kg": 270.0,
+  "weight_distribution_front": 0.45,
+  "cg_height_m": 0.28,
+  "wheelbase_m": 1.55,
+  "track_front_m": 1.22,
+  "track_rear_m": 1.20,
+  "powertrain": {
+    "max_power_w": 60000.0,
+    "drivetrain_efficiency": 0.88,
+    "max_speed_mps": 35.0
+  },
+  "brakes": {
+    "max_decel_g": 1.6
+  },
+  "aero": {
+    "frontal_area_m2": 1.0,
+    "drag_coeff": 1.15,
+    "downforce_coeff": 2.2,
+    "air_density_kg_m3": 1.225
+  },
+  "tires": {
+    "mu_longitudinal": 1.5,
+    "mu_lateral": 1.6
+  }
+}

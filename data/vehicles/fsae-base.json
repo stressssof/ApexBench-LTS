@@ -1,0 +1,31 @@
+{
+        "name" : "FSAE EV BASE",
+
+        "mass_kg" : 225,
+
+        "gravity" : 9.81,
+
+        "max_engine_power_kw" : 60,
+
+        "max_tractive_force_N" : 3200,
+        
+        "max_braking_g" : 1.6,
+
+        "tire_mu_lat" : 1.5,
+
+        "tire_mu_long" : 1.4,
+
+        "aero" : {
+
+            "air_density" : 1.225,
+
+            "frontal_area_m2" : 1.1,
+
+            "cd" : 0.9,
+
+            "cl" : 1.8
+        }
+
+}
+
+
