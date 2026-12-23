@@ -1,0 +1,414 @@
+#include "apexbench/io.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <fstream>
+#include <iomanip>
+#include <stdexcept>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+
+namespace apexbench {
+
+    namespace {
+
+        using Json = nlohmann::json;
+        using OrderedJson = nlohmann::ordered_json;
+
+        Json read_json_file(const std::filesystem::path& path) {
+
+            std::ifstream file(path);
+            if (!file.is_open()) {
+                throw std::runtime_error("No se pudo abrir el archivo JSON: " + path.string());
+            }
+            try {
+                return Json::parse(file);
+            } catch (const Json::parse_error& err){
+                throw std::runtime_error (
+                    "Error de sintaxis JSON en " + path.string() + ": " + err.what()
+                );
+            }
+        }
+    };
+
+    const Json& require_object(
+        const Json& parent,
+        const std::string& key,
+        const std::string& context
+        ) {
+        if (!parent.contains(key) || !parent.at(key).is_object()) {
+            throw std::runtime_error(context + ": falta objeto requerido '" + key + "'");
+        }
+        return parent.at(key);
+    };
+
+    const Json& require_array(
+
+        const Json& parent,
+        const std::string& key,
+        const std::string& context
+        ) {
+
+        if (!parent.contains(key) || !parent.at(key).is_array()) {
+        throw std::runtime_error(context + ": falta arreglo requerido '" + key + "'");
+    }
+    return parent.at(key);
+    };
+
+    std::string require_string(
+
+        const Json& parent,
+        const std::string& key,
+        const std::string& context
+        ) {
+        if (!parent.contains(key) || !parent.at(key).is_string()) {
+        throw std::runtime_error(context + ": falta texto requerido '" + key + "'");
+    }
+    return parent.at(key).get<std::string>();
+    };
+
+    double require_double(
+        const Json& parent,
+        const std::string& key,
+        const std::string& context
+        ) {
+        if (!parent.contains(key) || !parent.at(key).is_number()) {
+        throw std::runtime_error(context + ": falta numero requerido '" + key + "'");
+        }
+        const double value = parent.at(key).get<double>();
+        if (!std::isfinite(value)) {
+        throw std::runtime_error(context + ": valor no finito en '" + key + "'");
+        }
+        return value;
+    };
+
+    bool require_bool(
+        const Json& parent,
+        const std::string& key,
+        const std::string& context
+        ) {
+        if (!parent.contains(key) || !parent.at(key).is_boolean()) {
+        throw std::runtime_error(context + ": falta booleano requerido '" + key + "'");
+        }
+        return parent.at(key).get<bool>();
+    };
+
+    SegmentType parse_segment_type(const std::string& raw, const std::string& context) {
+
+        if (raw == "straight") {
+            return SegmentType::Straight;
+        }
+        if (raw == "left_corner") {
+            return SegmentType::LeftCorner;
+        }
+        if (raw == "right_corner") {
+            return SegmentType::RightCorner;
+        }
+        throw std::runtime_error(
+        context + ": tipo de segmento invalido '" + raw + "' (usa straight, left_corner o right_corner)"
+        );
+    };
+
+    void ensure_parent_dir(const std::filesystem::path& path) {
+
+         if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path());
+        }
+    };
+
+    void validate_vehicle(const VehicleConfig& v, const std::string& context) {
+        if (v.schema_version != "1.0") {
+            throw std::runtime_error(context + ": schema_version no soportada: " + v.schema_version);
+        }
+        if (v.name.empty()) {
+            throw std::runtime_error(context + ": name no puede estar vacio");
+        }
+        if (v.mass_kg <= 0.0 || v.wheelbase_m <= 0.0 || v.cg_height_m <= 0.0) {
+            throw std::runtime_error(context + ": mass_kg, wheelbase_m y cg_height_m deben ser mayores que 0");
+        }
+        if (v.front_weight_dist <= 0.0 || v.front_weight_dist >= 1.0) {
+            throw std::runtime_error(context + ": front_weight_dist debe estar entre 0 y 1");
+        }
+        if (v.track_front_m <= 0.0 || v.track_rear_m <= 0.0) {
+            throw std::runtime_error(context + ": track_front_m y track_rear_m deben ser mayores que 0");
+        }
+        if (v.frontal_area_m2 < 0.0 || v.cl < 0.0 || v.cd < 0.0) {
+            throw std::runtime_error(context + ": parametros aero frontal_area_m2, cl y cd deben ser >= 0");
+        }
+        if (v.aero_balance_front < 0.0 || v.aero_balance_front > 1.0) {
+            throw std::runtime_error(context + ": aero_balance_front debe estar entre 0 y 1");
+        }
+        if (v.mu_lat <= 0.0 || v.mu_long_accel <= 0.0 || v.mu_long_brake <= 0.0) {
+            throw std::runtime_error(context + ": coeficientes mu de neumatico deben ser mayores que 0");
+        }
+        if (v.max_power_W <= 0.0 || v.max_speed_mps <= 0.0) {
+            throw std::runtime_error(context + ": max_power_w y max_speed_mps deben ser mayores que 0");
+        }
+        if (v.drivetrain_efficiency <= 0.0 || v.drivetrain_efficiency > 1.0) {
+            throw std::runtime_error(context + ": drivetrain_efficiency debe estar entre 0 y 1");
+        }
+        if (v.rolling_resistance_coeff < 0.0) {
+            throw std::runtime_error(context + ": rolling_resistance_coeff debe ser >= 0");
+        }
+    };
+
+    void validate_track(const TrackConfig& t, const std::string& context) {
+        if (t.schema_version != "1.0") {
+            throw std::runtime_error(context + ": schema_version no soportada: " + t.schema_version);
+        }
+        if (t.name.empty()) {
+            throw std::runtime_error(context + ": name no puede estar vacio");
+        }
+        if (t.air_density_kgpm3 <= 0.0) {
+            throw std::runtime_error(context + ": air_density_kgpm3 debe ser mayor que 0");
+        }
+        if (t.segments.empty()) {
+            throw std::runtime_error(context + ": segments no puede estar vacio");
+        }
+    }
+
+    VehicleConfig load_vehicle_json(const std::filesystem::path& path) {
+        
+        const Json j = read_json_file(path);
+        const std::string context = path.string();
+
+        if (!j.is_object()) {
+            throw std::runtime_error(context + ": la raiz del JSON debe ser un objeto");
+        }   
+
+        const Json& aero = require_object(j, "aero", context);
+        const Json& tires = require_object(j, "tires", context);
+        const Json& powertrain = require_object(j, "powertrain", context);
+
+        VehicleConfig v{};
+            v.schema_version = require_string(j, "schema_version", context);
+            v.name = require_string(j, "name", context);
+            v.mass_kg = require_double(j, "mass_kg", context);
+            v.wheelbase_m = require_double(j, "wheelbase_m", context);
+            v.cg_height_m = require_double(j, "cg_height_m", context);
+            v.front_weight_dist = require_double(j, "front_weight_dist", context);
+            v.track_front_m = require_double(j, "track_front_m", context);
+            v.track_rear_m = require_double(j, "track_rear_m", context);
+
+            v.frontal_area_m2 = require_double(aero, "frontal_area_m2", context + " [aero]");
+            v.cl = require_double(aero, "cl", context + " [aero]");
+            v.cd = require_double(aero, "cd", context + " [aero]");
+            v.aero_balance_front = require_double(aero, "aero_balance_front", context + " [aero]");
+
+            v.mu_lat = require_double(tires, "mu_lat", context + " [tires]");
+            v.mu_long_accel = require_double(tires, "mu_long_accel", context + " [tires]");
+            v.mu_long_brake = require_double(tires, "mu_long_brake", context + " [tires]");
+
+            v.max_power_W = require_double(powertrain, "max_power_w", context + " [powertrain]");
+            v.drivetrain_efficiency = require_double(powertrain, "drivetrain_efficiency", context + " [powertrain]");
+            v.max_speed_mps = require_double(powertrain, "max_speed_mps", context + " [powertrain]");
+            v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", context + " [powertrain]");
+
+        validate_vehicle(v, context);
+        return v;
+
+    };
+
+    TrackConfig load_track_json(const std::filesystem::path& path) {
+
+        const Json j = read_json_file(path);
+        const std::string context = path.string();
+
+        if (!j.is_object()) {
+            throw std::runtime_error(context + ": la raiz del JSON debe ser un objeto");
+        }
+
+        TrackConfig t{};
+        t.schema_version = require_string(j, "schema_version", context);
+        t.name = require_string(j, "name", context);
+        t.closed_loop = require_bool(j, "closed_loop", context);
+        t.air_density_kgpm3 = require_double(j, "air_density_kgpm3", context);
+
+        const Json& segments_json = require_array(j, "segments", context);
+        t.segments.reserve(segments_json.size());
+
+        for (std::size_t i = 0; i < segments_json.size(); ++i) {
+            const std::string seg_ctx = context + " [segments[" + std::to_string(i) + "]]";
+            const Json& item = segments_json.at(i);
+            if (!item.is_object()) {
+            throw std::runtime_error(seg_ctx + ": cada segmento debe ser un objeto");
+            
+        }
+
+        TrackSegment seg{};
+            seg.name = require_string(item, "name", seg_ctx);
+            seg.type = parse_segment_type(require_string(item, "type", seg_ctx), seg_ctx);
+            seg.length_m = require_double(item, "length_m", seg_ctx);
+            seg.radius_m = require_double(item, "radius_m", seg_ctx);
+            seg.grip_scale = require_double(item, "grip_scale", seg_ctx);
+
+            if (seg.length_m <= 0.0) {
+                throw std::runtime_error(seg_ctx + ": length_m debe ser mayor que 0");
+            }
+            if (seg.grip_scale <= 0.0) {
+                throw std::runtime_error(seg_ctx + ": grip_scale debe ser mayor que 0");
+            }
+            if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > 1e-12) {
+                throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
+            }
+            if (seg.type != SegmentType::Straight && seg.radius_m <= 0.0) {
+                throw std::runtime_error(seg_ctx + ": una curva debe tener radius_m mayor que 0");
+            }
+
+            t.segments.push_back(seg);
+        }
+
+        validate_track(t, context);
+        return t;
+    };
+
+    TrackGeometry discretize_track(const TrackConfig& track, double target_ds_m) {
+
+        if (!std::isfinite(target_ds_m) || target_ds_m <= 0.0) {
+            throw std::runtime_error("El paso de discretizacion target_ds_m debe ser mayor que 0");
+        }
+
+        TrackGeometry geom{};
+        double s = 0.0;
+        double x = 0.0;
+        double y = 0.0;
+        double heading = 0.0;
+
+        for (std::size_t seg_idx = 0; seg_idx < track.segments.size(); ++seg_idx) {
+            const TrackSegment& seg = track.segments.at(seg_idx);
+            const std::size_t steps = std::max<std::size_t>(
+                1,
+                static_cast<std::size_t>(std::ceil(seg.length_m / target_ds_m))
+            );
+            const double ds = seg.length_m / static_cast<double>(steps);
+
+            double curvature = 0.0;
+            if (seg.type == SegmentType::LeftCorner) {
+                curvature = 1.0 / seg.radius_m;
+            } else if (seg.type == SegmentType::RightCorner) {
+                curvature = -1.0 / seg.radius_m;
+            }
+
+            for (std::size_t step = 0; step < steps; ++step) {
+                TrackPoint pt{};
+                pt.index = geom.points.size();
+                pt.segment_index = seg_idx;
+                pt.s_m = s;
+                pt.ds_m = ds;
+                pt.curvature_1pm = curvature;
+                pt.x_m = x;
+                pt.y_m = y;
+                pt.heading_rad = heading;
+                pt.grip_scale = seg.grip_scale;
+                geom.points.push_back(pt);
+
+                if (std::abs(curvature) < 1e-12) {
+                    x += ds * std::cos(heading);
+                    y += ds * std::sin(heading);
+                } else {
+                    const double dtheta = curvature * ds;
+                    const double signed_radius = 1.0 / curvature;
+                    x += signed_radius * (std::sin(heading + dtheta) - std::sin(heading));
+                    y -= signed_radius * (std::cos(heading + dtheta) - std::cos(heading));
+                    heading += dtheta;
+                }
+                s += ds;
+            }
+        }
+
+        geom.total_length_m = s;
+        geom.end_x_m = x;
+        geom.end_y_m = y;
+        geom.end_heading_rad = heading;
+        geom.closure_error_m = std::hypot(x, y);
+        return geom;
+
+    };
+
+    void write_track_csv(
+
+        const std::filesystem::path& path,
+        const TrackGeometry& geometry
+    ) {
+
+            ensure_parent_dir(path);
+            std::ofstream out(path);
+            if (!out.is_open()) {
+            throw std::runtime_error("No se pudo crear el archivo CSV: " + path.string());
+            }
+        
+        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale\n";
+        out << std::fixed << std::setprecision(6);
+
+        for (const TrackPoint& pt : geometry.points) {
+            out << pt.index << ','
+                << pt.segment_index << ','
+                << pt.s_m << ','
+                << pt.ds_m << ','
+                << pt.curvature_1pm << ','
+                << pt.x_m << ','
+                << pt.y_m << ','
+                << pt.heading_rad << ','
+                << pt.grip_scale << '\n';
+        }
+
+        out.flush();
+        if (!out.good()) {
+            throw std::runtime_error("Error al escribir el archivo CSV: " + path.string());
+        }
+    }
+
+    void write_summary_json(
+        const std::filesystem::path& path,
+        const VehicleConfig& vehicle,
+        const TrackConfig& track,
+        const TrackGeometry& geometry,
+        double target_ds_m
+    ) {
+        ensure_parent_dir(path);
+        std::ofstream out(path);
+        if (!out.is_open()) {
+            throw std::runtime_error("No se pudo crear el archivo JSON de salida: " + path.string());
+        }
+
+        OrderedJson summary = {
+
+            {"schema_version", "1.0"},
+            {"stage", "geometry_bootstrap"},
+            {"vehicle", {
+                {"name", vehicle.name},
+                {"mass_kg", vehicle.mass_kg},
+                {"max_power_w", vehicle.max_power_W},
+                {"mu_lat", vehicle.mu_lat},
+                {"mu_long_accel", vehicle.mu_long_accel},
+                {"mu_long_brake", vehicle.mu_long_brake}
+            }},
+            {"track", {
+                {"name", track.name},
+                {"closed_loop", track.closed_loop},
+                {"air_density_kgpm3", track.air_density_kgpm3},
+                {"segment_count", track.segments.size()},
+                {"total_length_m", geometry.total_length_m}
+            }},
+            {"discretization", {
+                {"target_ds_m", target_ds_m},
+                {"point_count", geometry.points.size()},
+                {"end_x_m", geometry.end_x_m},
+                {"end_y_m", geometry.end_y_m},
+                {"end_heading_rad", geometry.end_heading_rad},
+                {"closure_error_m", geometry.closure_error_m}
+            }}
+        };
+
+        out << summary.dump(2) << '\n';
+        out.flush();
+            if (!out.good()) {
+                throw std::runtime_error("Error al escribir el archivo JSON de salida: " + path.string());
+            }
+
+    }
+
+}

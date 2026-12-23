@@ -1,0 +1,36 @@
+{
+    "schema_version": "1.0",
+  "name": "Oval Test Track",
+  "closed_loop": true,
+  "air_density_kgpm3": 1.225,
+  "segments": [
+    {
+      "name": "Main Straight",
+      "type": "straight",
+      "length_m": 100.0,
+      "radius_m": 0.0,
+      "grip_scale": 1.0
+    },
+    {
+      "name": "Turn 1",
+      "type": "left_corner",
+      "length_m": 78.539816,
+      "radius_m": 25.0,
+      "grip_scale": 1.0
+    },
+    {
+      "name": "Back Straight",
+      "type": "straight",
+      "length_m": 100.0,
+      "radius_m": 0.0,
+      "grip_scale": 1.0
+    },
+    {
+      "name": "Turn 2",
+      "type": "left_corner",
+      "length_m": 78.539816,
+      "radius_m": 25.0,
+      "grip_scale": 1.0
+    }
+  ]
+}
