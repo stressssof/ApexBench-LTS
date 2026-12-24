@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -18,6 +19,10 @@ namespace apexbench {
         constexpr int kAccelBisectionIterations = 40;
         constexpr double kMinMuScale = 0.55;
         constexpr double kMaxMuScale = 1.22;
+        constexpr double kRadToDeg = 180.0 / std::numbers::pi;
+        constexpr int kMaxAeroIterations = 50;
+        constexpr double kAeroRelaxation = 0.5;
+        constexpr double kAeroLoadTolN = 0.05;
 
         struct PhysicsParams {
 
@@ -33,10 +38,36 @@ namespace apexbench {
             double track_rear_m = 0.0;
             double lltd_front = 0.0;
             double brake_bias_front = 0.0;
+            double q_area = 0.0;
+            double cl = 0.0;
+            double cd = 0.0;
             double downforce_coeff = 0.0;
             double drag_coeff = 0.0;
             double aero_balance_front = 0.0;
             double c_rr = 0.0;
+            double ride_height_front_static_m = 0.0;
+            double ride_height_rear_static_m = 0.0;
+            double min_ride_height_m = 0.0;
+            double k_heave_front_Npm = 0.0;
+            double k_heave_rear_Npm = 0.0;
+            double dcl_dh_front_1pm = 0.0;
+            double dcl_dh_rear_1pm = 0.0;
+            double dcl_dpitch_1pdeg = 0.0;
+            double dcd_dh_front_1pm = 0.0;
+            double dcd_dh_rear_1pm = 0.0;
+            double dcd_dpitch_1pdeg = 0.0;
+            double dbal_dh_front_1pm = 0.0;
+            double dbal_dh_rear_1pm = 0.0;
+            double dbal_dpitch_1pdeg = 0.0;
+            double cl_min = 0.0;
+            double cl_max = 0.0;
+            double cd_min = 0.0;
+            double cd_max = 0.0;
+            double aero_balance_front_min = 0.0;
+            double aero_balance_front_max = 1.0;
+            bool has_suspension = false;
+            bool has_dynamic_aero = false;
+
             double mu_lat = 0.0;
             double mu_accel = 0.0;
             double mu_brake = 0.0;
@@ -73,10 +104,45 @@ namespace apexbench {
             p.track_rear_m = v.track_rear_m;
             p.lltd_front = v.lltd_front;
             p.brake_bias_front = v.brake_bias_front;
+            p.q_area = q_area;
+            p.cl = v.cl;
+            p.cd = v.cd;
             p.downforce_coeff = q_area * v.cl;
             p.drag_coeff = q_area * v.cd;
             p.aero_balance_front = v.aero_balance_front;
             p.c_rr = v.rolling_resistance_coeff;
+            p.ride_height_front_static_m = v.ride_height_front_static_m;
+            p.ride_height_rear_static_m = v.ride_height_rear_static_m;
+            p.min_ride_height_m = v.min_ride_height_m;
+            p.k_heave_front_Npm = v.heave_stiffness_front_Npm;
+            p.k_heave_rear_Npm = v.heave_stiffness_rear_Npm;
+            p.dcl_dh_front_1pm = v.dcl_dh_front_1pm;
+            p.dcl_dh_rear_1pm = v.dcl_dh_rear_1pm;
+            p.dcl_dpitch_1pdeg = v.dcl_dpitch_1pdeg;
+            p.dcd_dh_front_1pm = v.dcd_dh_front_1pm;
+            p.dcd_dh_rear_1pm = v.dcd_dh_rear_1pm;
+            p.dcd_dpitch_1pdeg = v.dcd_dpitch_1pdeg;
+            p.dbal_dh_front_1pm = v.dbal_dh_front_1pm;
+            p.dbal_dh_rear_1pm = v.dbal_dh_rear_1pm;
+            p.dbal_dpitch_1pdeg = v.dbal_dpitch_1pdeg;
+            p.cl_min = v.cl_min;
+            p.cl_max = v.cl_max;
+            p.cd_min = v.cd_min;
+            p.cd_max = v.cd_max;
+            p.aero_balance_front_min = v.aero_balance_front_min;
+            p.aero_balance_front_max = v.aero_balance_front_max;
+            p.has_suspension = (v.heave_stiffness_front_Npm > 0.0 || v.heave_stiffness_rear_Npm > 0.0);
+            const bool has_aero_sens =
+                (std::abs(v.dcl_dh_front_1pm) > 0.0) ||
+                (std::abs(v.dcl_dh_rear_1pm) > 0.0) ||
+                (std::abs(v.dcl_dpitch_1pdeg) > 0.0) ||
+                (std::abs(v.dcd_dh_front_1pm) > 0.0) ||
+                (std::abs(v.dcd_dh_rear_1pm) > 0.0) ||
+                (std::abs(v.dcd_dpitch_1pdeg) > 0.0) ||
+                (std::abs(v.dbal_dh_front_1pm) > 0.0) ||
+                (std::abs(v.dbal_dh_rear_1pm) > 0.0) ||
+                (std::abs(v.dbal_dpitch_1pdeg) > 0.0);
+            p.has_dynamic_aero = p.has_suspension && has_aero_sens;
             p.mu_lat = v.mu_lat;
             p.mu_accel = v.mu_long_accel;
             p.mu_brake = v.mu_long_brake;
@@ -123,6 +189,74 @@ namespace apexbench {
             return base_mu * scale;
         };
 
+        struct RideHeightState {
+            double h_front_m = 0.0;
+            double h_rear_m = 0.0;
+            double dh_front_m = 0.0;
+            double dh_rear_m = 0.0;
+            double pitch_deg = 0.0;
+        };
+
+        struct AeroEff {
+            double cl = 0.0;
+            double cd = 0.0;
+            double balance_front = 0.0;
+        };
+
+        RideHeightState evaluate_ride_height (
+            const PhysicsParams& p,
+            double fz_front_N,
+            double fz_rear_N
+        ) {
+            RideHeightState s{};
+            s.h_front_m = p.ride_height_front_static_m;
+            s.h_rear_m = p.ride_height_rear_static_m;
+
+            if (p.k_heave_front_Npm > 0.0) {
+                const double dz_f = (fz_front_N - p.weight_front_N) / p.k_heave_front_Npm;
+                s.h_front_m = std::max(p.min_ride_height_m, p.ride_height_front_static_m - dz_f);
+            }
+            if (p.k_heave_rear_Npm > 0.0) {
+                const double dz_r = (fz_rear_N - p.weight_rear_N) / p.k_heave_rear_Npm;
+                s.h_rear_m = std::max(p.min_ride_height_m, p.ride_height_rear_static_m - dz_r);
+            }
+
+            s.dh_front_m = s.h_front_m - p.ride_height_front_static_m;
+            s.dh_rear_m = s.h_rear_m - p.ride_height_rear_static_m;
+            if (p.has_suspension) {
+                s.pitch_deg = std::atan2(s.dh_rear_m - s.dh_front_m, p.wheelbase_m) * kRadToDeg;
+            }
+            return s;
+        };
+
+        AeroEff evaluate_aero_eff(const PhysicsParams& p, const RideHeightState& rh) {
+            AeroEff eff{};
+            const double raw_cl = p.cl + p.dcl_dh_front_1pm * rh.dh_front_m + p.dcl_dh_rear_1pm * rh.dh_rear_m + p.dcl_dpitch_1pdeg * rh.pitch_deg;
+
+            const double raw_cd = p.cd + p.dcd_dh_front_1pm * rh.dh_front_m + p.dcd_dh_rear_1pm * rh.dh_rear_m + p.dcd_dpitch_1pdeg * rh.pitch_deg;
+
+            const double raw_bal = p.aero_balance_front + p.dbal_dh_front_1pm * rh.dh_front_m + p.dbal_dh_rear_1pm * rh.dh_rear_m + p.dbal_dpitch_1pdeg * rh.pitch_deg;
+
+            eff.cl = std::clamp(raw_cl, p.cl_min, p.cl_max);
+            eff.cd = std::clamp(raw_cd, p.cd_min, p.cd_max);
+            eff.balance_front = std::clamp(raw_bal, p.aero_balance_front_min, p.aero_balance_front_max);
+            return eff;
+        };
+
+        bool clamp_axle_loads(double& fz_front, double& fz_rear, double fz_total) {
+            if (fz_front < 0.0) {
+                fz_front = 0.0;
+                fz_rear = std::max(0.0, fz_total);
+                return true;
+            }
+            if (fz_rear < 0.0) {
+                fz_rear = 0.0;
+                fz_front = std::max(0.0, fz_total);
+                return true;
+            }
+            return false;
+        };
+
         WheelLoads compute_wheel_loads_impl(
             const PhysicsParams& p,
             double v,
@@ -131,25 +265,57 @@ namespace apexbench {
         ) {
             WheelLoads wl{};
 
-            const double df_total = downforce_N(p, v);
-            const double df_front = df_total * p.aero_balance_front;
-            const double df_rear = df_total * (1.0 - p.aero_balance_front);
-            const double fz_total = p.weight_N + df_total;
-
             const double dfz_long = (p.mass_kg * ax_mps2 * p.cg_height_m) / p.wheelbase_m;
-            double fz_front = p.weight_front_N + df_front - dfz_long;
-            double fz_rear = p.weight_rear_N + df_rear + dfz_long;
+            const double q_dyn = p.q_area * v * v;
 
-            if (fz_front < 0.0) {
-                fz_front = 0.0;
-                fz_rear = fz_total;
-                wl.wheel_lift = true;
-            } else if (fz_rear < 0.0) {
-                fz_rear = 0.0;
-                fz_front = fz_total;
+            double df_total = downforce_N(p, v);
+            double dr_total = drag_N(p, v);
+            double cl_eff = p.cl;
+            double cd_eff = p.cd;
+            double bal_eff = p.aero_balance_front;
+            double fz_front = p.weight_front_N + df_total * bal_eff - dfz_long;
+            double fz_rear = p.weight_rear_N + df_total * (1.0 - bal_eff) + dfz_long;
+            int aero_iters = 1;
+            bool aero_converged = true;
+
+            if (p.has_dynamic_aero) {
+                clamp_axle_loads(fz_front, fz_rear, p.weight_N + df_total);
+                aero_converged = false;
+                for (int iter = 1; iter <= kMaxAeroIterations; ++iter) {
+                    const RideHeightState rh_iter = evaluate_ride_height(p, fz_front, fz_rear);
+                    const AeroEff ae_iter = evaluate_aero_eff(p, rh_iter);
+                    const double df_iter = q_dyn * ae_iter.cl;
+                    double fz_f_raw = p.weight_front_N + df_iter * ae_iter.balance_front - dfz_long;
+                    double fz_r_raw = p.weight_rear_N + df_iter * (1.0 - ae_iter.balance_front) + dfz_long;
+                    clamp_axle_loads(fz_f_raw, fz_r_raw, p.weight_N + df_iter);
+
+                    const double err = std::max(std::abs(fz_f_raw - fz_front), std::abs(fz_r_raw - fz_rear));
+
+                    fz_front = (1.0 - kAeroRelaxation) * fz_front + kAeroRelaxation * fz_f_raw;
+                    fz_rear = (1.0 - kAeroRelaxation) * fz_rear + kAeroRelaxation * fz_r_raw;
+                    aero_iters = iter;
+                    if (err <= kAeroLoadTolN) {
+                        aero_converged = true;
+                        break;
+                    }
+                }
+
+                const RideHeightState rh_final = evaluate_ride_height(p, fz_front, fz_rear);
+                const AeroEff ae_final = evaluate_aero_eff(p, rh_final);
+                cl_eff = ae_final.cl;
+                cd_eff = ae_final.cd;
+                bal_eff = ae_final.balance_front;
+                df_total = q_dyn * cl_eff;
+                dr_total = q_dyn * cd_eff;
+                fz_front = p.weight_front_N + df_total * bal_eff - dfz_long;
+                fz_rear = p.weight_rear_N + df_total * (1.0 - bal_eff) + dfz_long;
+            }
+
+            if (clamp_axle_loads(fz_front, fz_rear, p.weight_N + df_total)) {
                 wl.wheel_lift = true;
             }
 
+            const RideHeightState rh_out = evaluate_ride_height(p, fz_front, fz_rear);
             const double m_roll = p.mass_kg * ay_mps2 * p.cg_height_m;
             const double m_abs = std::abs(m_roll);
             const double sign = (m_roll >= 0.0) ? 1.0 : -1.0;
@@ -158,7 +324,7 @@ namespace apexbench {
             const double m_max_rear = 0.5 * fz_rear * p.track_rear_m;
 
             double m_front_abs = 0.0;
-            double m_rear_abs =0.0;
+            double m_rear_abs = 0.0;
 
             if (m_abs > m_max_front + m_max_rear) {
                 wl.rollover = true;
@@ -166,18 +332,17 @@ namespace apexbench {
                 m_front_abs = m_max_front;
                 m_rear_abs = m_max_rear;
             } else {
-                m_front_abs = p.lltd_front * m_abs;
+                m_front_abs= p.lltd_front * m_abs;
                 m_rear_abs = (1.0 - p.lltd_front) * m_abs;
 
                 if (m_front_abs > m_max_front) {
                     wl.wheel_lift = true;
                     m_rear_abs += (m_front_abs - m_max_front);
-                    m_front_abs = m_max_front; 
+                    m_front_abs = m_max_front;
                 } else if (m_rear_abs > m_max_rear) {
                     wl.wheel_lift = true;
                     m_front_abs += (m_rear_abs - m_max_rear);
                     m_rear_abs = m_max_rear;
-
                 }
             }
 
@@ -193,8 +358,17 @@ namespace apexbench {
             wl.fz_fr_N = std::max(0.0, 0.5 * fz_front + dfz_lat_front);
             wl.fz_rl_N = std::max(0.0, 0.5 * fz_rear - dfz_lat_rear);
             wl.fz_rr_N = std::max(0.0, 0.5 * fz_rear + dfz_lat_rear);
+            wl.downforce_N = df_total;
+            wl.drag_N = dr_total;
+            wl.cl_eff = cl_eff;
+            wl.cd_eff = cd_eff;
+            wl.aero_balance_front_eff = bal_eff;
+            wl.ride_height_front_m = rh_out.h_front_m;
+            wl.ride_height_rear_m = rh_out.h_rear_m;
+            wl.pitch_deg = rh_out.pitch_deg;
+            wl.aero_iterations = aero_iters;
+            wl.aero_converged = aero_converged;
             return wl;
-
         };
 
         AxleUtilization compute_axle_lateral_utilization(
@@ -449,7 +623,7 @@ namespace apexbench {
                 return false;
             }
 
-            const double f_resist = drag_N(p, v) + rolling_res_N(p, v);
+            const double f_resist = wl.drag_N + p.c_rr * (p.weight_N + wl.downforce_N);
             const double f_drive_tire = driven_tire_accel_cap_N(p, wl, rho, grip_scale);
             const double f_drive = std::min(engine_force_N(p, v), f_drive_tire);
             return f_drive >= f_resist;
@@ -496,7 +670,7 @@ namespace apexbench {
                 return false;
             }
 
-            const double f_resist = drag_N(p, v) + rolling_res_N(p, v);
+            const double f_resist = wl.drag_N + p.c_rr * (p.weight_N + wl.downforce_N);
             const double f_req = p.mass_kg * ax_mps2 + f_resist;
             if (f_req > engine_force_N(p, v)) {
                 return false;
@@ -516,10 +690,14 @@ namespace apexbench {
                 return 0.0;
             }
 
-            const double f_resist = drag_N(p, v) + rolling_res_N(p, v);
-            const double f_tire_bound = kMaxMuScale * grip_scale * p.mu_accel * normal_load_N(p, v);
+            const double q_dyn = p.q_area * v * v;
+            const double df_min = p.has_dynamic_aero ? (q_dyn * p.cl_min) : downforce_N(p, v);
+            const double df_max = p.has_dynamic_aero ? (q_dyn * p.cl_max) : df_min;
+            const double dr_min = p.has_dynamic_aero ? (q_dyn * p.cd_min) : drag_N(p, v);
+            const double f_resist_min = dr_min + p.c_rr * (p.weight_N + df_min);
+            const double f_tire_bound = kMaxMuScale * grip_scale * p.mu_accel * (p.weight_N + df_max);  
             const double f_upper = std::min(engine_force_N(p, v), f_tire_bound);
-            const double hi_init = std::max(0.0, (f_upper - f_resist) / p.mass_kg);
+            const double hi_init = std::max(0.0, (f_upper - f_resist_min) / p.mass_kg);
 
             if (hi_init <= 0.0) {
                 return 0.0;
@@ -559,7 +737,7 @@ namespace apexbench {
                 return false;
             }
 
-            const double f_resist = drag_N(p, v) + rolling_res_N(p, v);
+            const double f_resist = wl.drag_N + p.c_rr * (p.weight_N + wl.downforce_N);
             const double f_brake_req = p.mass_kg * decel_mps2 - f_resist;
             if (f_brake_req <= 0.0) {
                 return true;
@@ -579,9 +757,13 @@ namespace apexbench {
                 return 0.0;
             }
 
-            const double f_resist = drag_N(p, v) + rolling_res_N(p, v);
-            const double f_brake_bound = kMaxMuScale * grip_scale * p.mu_brake * normal_load_N(p, v);
-            const double hi_init = (f_brake_bound + f_resist) / p.mass_kg;
+            const double q_dyn = p.q_area * v * v;
+            const double df_max = p.has_dynamic_aero ? (q_dyn * p.cl_max) : downforce_N(p, v);
+            const double dr_max = p.has_dynamic_aero ? (q_dyn * p.cd_max) : drag_N(p, v);
+            const double fz_max = p.weight_N + df_max;
+            const double f_resist_max = dr_max + p.c_rr * fz_max;
+            const double f_brake_bound = kMaxMuScale * grip_scale * p.mu_brake * fz_max;
+            const double hi_init = (f_brake_bound + f_resist_max) / p.mass_kg;
 
             if (lt_can_achieve_decel(p, v, abs_curvature, grip_scale, hi_init)) {
                 return hi_init;
@@ -802,18 +984,19 @@ namespace apexbench {
             }
 
             const double ay_mps2 = pt.curvature_1pm * v * v;
-            const double df_N = downforce_N(p, v);
-            const double dr_N = drag_N(p, v);
-            const double fz_N = p.weight_N + df_N;
-            const double rr_N = p.c_rr * fz_N;
-            const double fx_tire_N = p.mass_kg * ax_mps2 + dr_N + rr_N;
 
             WheelLoads wl {};
             AxleUtilization rho {};
+            double df_N = 0.0;
+            double dr_N = 0.0;
             if (use_lt) {
                 wl = compute_wheel_loads_impl(p, v, ax_mps2, ay_mps2);
+                df_N = wl.downforce_N;
+                dr_N = wl.drag_N;
                 rho = compute_axle_lateral_utilization(p, wl, ay_mps2, pt.grip_scale);
             } else {
+                df_N = downforce_N(p, v);
+                dr_N = drag_N(p, v);
                 const double fz_front = p.weight_front_N + df_N * p.aero_balance_front;
                 const double fz_rear = p.weight_rear_N + df_N * (1.0 -p.aero_balance_front);
                 wl.fz_front_axle_N = fz_front;
@@ -822,10 +1005,24 @@ namespace apexbench {
                 wl.fz_fr_N = 0.5 * fz_front;
                 wl.fz_rl_N = 0.5 * fz_rear;
                 wl.fz_rr_N = 0.5 * fz_rear;
+                wl.downforce_N = df_N;
+                wl.drag_N = dr_N;
+                wl.cl_eff = p.cl;
+                wl.cd_eff = p.cd;
+                wl.aero_balance_front_eff = p.aero_balance_front;
+                wl.ride_height_front_m = p.ride_height_front_static_m;
+                wl.ride_height_rear_m = p.ride_height_rear_static_m;
+                wl.pitch_deg = 0.0;
+                wl.aero_iterations = 0;
+                wl.aero_converged = true;
                 const double rho_pm = pm_lateral_utilization(p, v, abs_k, pt.grip_scale);
                 rho.front = rho_pm;
                 rho.rear = rho_pm;
             }
+
+            const double fz_N = p.weight_N + df_N;
+            const double rr_N = p.c_rr * fz_N;
+            const double fx_tire_N = p.mass_kg * ax_mps2 + dr_N + rr_N;
 
             double throttle = 0.0;
             double brake = 0.0;
@@ -894,6 +1091,14 @@ namespace apexbench {
             sample.rho_y_front = std::isfinite(rho.front) ? rho.front : 1.0;
             sample.rho_y_rear = std::isfinite(rho.rear) ? rho.rear : 1.0;
             sample.wheel_lift = wl.wheel_lift;
+            sample.ride_height_front_m = wl.ride_height_front_m;
+            sample.ride_height_rear_m = wl.ride_height_rear_m;
+            sample.pitch_deg = wl.pitch_deg;
+            sample.cl_eff = wl.cl_eff;
+            sample.cd_eff = wl.cd_eff;
+            sample.aero_balance_front_eff = wl.aero_balance_front_eff;
+            sample.aero_iterations = wl.aero_iterations;
+            sample.aero_converged = wl.aero_converged;
             sample.throttle = throttle;
             sample.brake = brake;
             sample.phase = phase;
@@ -915,6 +1120,10 @@ namespace apexbench {
 
             if (wl.wheel_lift) {
                 ++summary.wheel_lift_events;
+            }
+            summary.max_aero_iterations = std::max(summary.max_aero_iterations, wl.aero_iterations);
+            if (!wl.aero_converged) {
+                ++summary.aero_non_converged_events;
             }
 
             if (has_interval) {
@@ -970,6 +1179,14 @@ namespace apexbench {
     }
 
     SimulationResult solve_point_mass_3pass(
+        const VehicleConfig& vehicle,
+        const TrackConfig& track,
+        const TrackGeometry& geometry
+    ) {
+        return run_solver(vehicle, track, geometry, SolverModel::PointMass);
+    }
+
+    SimulationResult solve_load_transfer_3pass (
         const VehicleConfig& vehicle,
         const TrackConfig& track,
         const TrackGeometry& geometry
