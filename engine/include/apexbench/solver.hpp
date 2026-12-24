@@ -3,11 +3,39 @@
 #include "apexbench/types.hpp"
 
 namespace apexbench {
+
+    WheelLoads compute_wheel_loads(
+
+        const  VehicleConfig& vehicle,
+        const TrackConfig& track,
+        double speed_mps,
+        double ax_mps2,
+        double ay_mps2
+
+    );
+
     SimulationResult solve_point_mass_3pass(
+
         const  VehicleConfig& vehicle,
         const TrackConfig& track,
         const TrackGeometry& geometry
 
+    );
+
+    SimulationResult solve_load_transfer_3pass(
+
+        const  VehicleConfig& vehicle,
+        const TrackConfig& track,
+        const TrackGeometry& geometry
+
+    );
+
+    SimulationResult solve_lap(
+
+        const  VehicleConfig& vehicle,
+        const TrackConfig& track,
+        const TrackGeometry& geometry,
+        SolverModel model
     );
 
 }

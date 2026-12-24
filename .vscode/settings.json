@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "a:/Informatica/proyectos/ApexBench-LTS/engine"
+    "cmake.sourceDirectory": "a:/Informatica/proyectos/ApexBench-LTS/engine",
+    "C_Cpp.errorSquiggles": "enabled"
 }

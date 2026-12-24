@@ -1,5 +1,5 @@
 {
- "schema_version": "1.0",
+  "schema_version": "1.0",
   "name": "FSAE Baseline 2026",
   "mass_kg": 280.0,
   "wheelbase_m": 1.55,
@@ -7,6 +7,10 @@
   "front_weight_dist": 0.45,
   "track_front_m": 1.22,
   "track_rear_m": 1.18,
+  "chassis": {
+    "lltd_front": 0.48,
+    "brake_bias_front": 0.66
+  },
   "aero": {
     "frontal_area_m2": 1.10,
     "cl": 1.80,
@@ -16,12 +20,14 @@
   "tires": {
     "mu_lat": 1.45,
     "mu_long_accel": 1.25,
-    "mu_long_brake": 1.45
+    "mu_long_brake": 1.45,
+    "load_sensitivity": 0.00015
   },
   "powertrain": {
-    "max_power_w": 60000.0,
+    "max_power_W": 60000.0,
     "drivetrain_efficiency": 0.90,
     "max_speed_mps": 35.0,
-    "rolling_resistance_coeff": 0.015
+    "rolling_resistance_coeff": 0.015,
+    "drive_layout": "rwd"
   }
 }

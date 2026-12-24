@@ -13,154 +13,222 @@
 namespace apexbench {
     namespace {
 
-    using Json = nlohmann::json;
-    using OrderedJson = nlohmann::ordered_json;
+        using Json = nlohmann::json;
+        using OrderedJson = nlohmann::ordered_json;
 
-    Json read_json_file(const std::filesystem::path& path) {
-        std::ifstream file(path);
-        if (!file.is_open()) {
-            throw std::runtime_error("No se pudo abrir el archivo JSON: " + path.string());
+        Json read_json_file(const std::filesystem::path& path) {
+            std::ifstream file(path);
+            if (!file.is_open()) {
+                throw std::runtime_error("No se pudo abrir el archivo JSON: " + path.string());
+            }
+            try {
+                return Json::parse(file);
+            } catch (const Json::parse_error& err) {
+                throw std::runtime_error(
+                    "Error de sintaxis JSON en " + path.string() + ": " + err.what()
+                );
+            }
         }
-        try {
-            return Json::parse(file);
-        } catch (const Json::parse_error& err) {
+
+        const Json& require_object(
+            const Json& parent,
+            const char* key,
+            const std::string& context
+        ) {
+            const std::string key_str(key);
+            if (!parent.contains(key_str) || !parent.at(key_str).is_object()) {
+                throw std::runtime_error(context + ": falta objeto requerido '" + key_str + "'");
+            }
+            return parent.at(key_str);
+        }
+
+        const Json& require_array(
+            const Json& parent,
+            const char* key,
+            const std::string& context
+        ) {
+            const std::string key_str(key);
+            if (!parent.contains(key_str) || !parent.at(key_str).is_array()) {
+                throw std::runtime_error(context + ": falta arreglo requerido '" + key_str + "'");
+            }
+            return parent.at(key_str);
+        }
+
+        std::string require_string(
+            const Json& parent,
+            const std::string& key,
+            const std::string& context
+        ) {
+            if (!parent.contains(key) || !parent.at(key).is_string()) {
+                throw std::runtime_error(context + ": falta texto requerido '" + key + "'");
+            }
+            return parent.at(key).get<std::string>();
+        }
+
+        std::string optional_string(
+            const Json& parent,
+            const std::string& key,
+            const std::string& default_value,
+            const std::string& context
+        ) {
+            if (!parent.contains(key)) {
+                return default_value;
+            }
+            if (!parent.at(key).is_string()) {
+                throw std::runtime_error(context + ": el campo opcional '" + key + "' debe ser texto");
+            }
+            return parent.at(key).get<std::string>();
+        }
+
+        double require_double(
+            const Json& parent,
+            const std::string& key,
+            const std::string& context
+        ) {
+            if (!parent.contains(key) || !parent.at(key).is_number()) {
+                throw std::runtime_error(context + ": falta numero requerido '" + key + "'");
+            }
+            const double value = parent.at(key).get<double>();
+            if (!std::isfinite(value)) {
+                throw std::runtime_error(context + ": valor no finito en '" + key + "'");
+            }
+            return value;
+        }
+
+        double optional_double(
+            const Json& parent,
+            const std::string& key,
+            double default_value,
+            const std::string& context
+        ) {
+            if (!parent.contains(key)) {
+                return default_value;
+            }
+            if (!parent.at(key).is_number()) {
+                throw std::runtime_error(context + ": el campo opcional '" + key + "' debe ser numerico");
+            }
+            const double value = parent.at(key).get<double>();
+            if (!std::isfinite(value)) {
+                throw std::runtime_error(context + ": valor no finito en '" + key + "'");
+            }
+            return value;
+        }
+
+        bool require_bool(
+            const Json& parent,
+            const std::string& key,
+            const std::string& context
+        ) {
+            if (!parent.contains(key) || !parent.at(key).is_boolean()) {
+                throw std::runtime_error(context + ": falta booleano requerido '" + key + "'");
+            }
+            return parent.at(key).get<bool>();
+        }
+
+        SegmentType parse_segment_type(const std::string& raw, const std::string& context) {
+            if (raw == "straight") {
+                return SegmentType::Straight;
+            }
+            if (raw == "left_corner") {
+                return SegmentType::LeftCorner;
+            }
+            if (raw == "right_corner") {
+                return SegmentType::RightCorner;
+            }
             throw std::runtime_error(
-                "Error de sintaxis JSON en " + path.string() + ": " + err.what()
+                context + ": tipo de segmento invalido '" + raw +
+                "' (usa straight, left_corner o right_corner)"
             );
         }
-    }
 
-    const Json& require_object(
-        const Json& parent,
-        std::string key,
-        std::string context
-    ) {
-        if (!parent.contains(key) || !parent.at(key).is_object()) {
-            throw std::runtime_error(context + ": falta objeto requerido '" + key + "'");
+        DriveLayout parse_drive_layout(const std::string& raw, const std::string& context) {
+            if (raw == "rwd") {
+                return DriveLayout::Rwd;
+            }
+            if (raw == "fwd") {
+                return DriveLayout::Fwd;
+            }
+            if (raw == "awd") {
+                return DriveLayout::Awd;
+            }
+            throw std::runtime_error(context + ":drive_layout invalido'" + raw + "' (usa rwd, fwd o awd)");
         }
-        return parent.at(key);
-    }
 
-    const Json& require_array(
-        const Json& parent,
-        std::string key,
-        std::string context
-    ) {
-        if (!parent.contains(key) || !parent.at(key).is_array()) {
-            throw std::runtime_error(context + ": falta arreglo requerido '" + key + "'");
+        std::string drive_layout_to_string(DriveLayout layout) {
+            if (layout == DriveLayout::Fwd) {
+                return "fwd";
+            }
+            if (layout == DriveLayout::Awd) {
+                return "awd";
+            }
+            return "rwd";
         }
-        return parent.at(key);
-    }
 
-    std::string require_string(
-        const Json& parent,
-        const std::string& key,
-        const std::string& context
-    ) {
-        if (!parent.contains(key) || !parent.at(key).is_string()) {
-            throw std::runtime_error(context + ": falta texto requerido '" + key + "'");
+        void ensure_parent_dir(const std::filesystem::path& path) {
+            if (!path.parent_path().empty()) {
+                std::filesystem::create_directories(path.parent_path());
+            }
         }
-        return parent.at(key).get<std::string>();
-    }
 
-    double require_double(
-        const Json& parent,
-        const std::string& key,
-        const std::string& context
-    ) {
-        if (!parent.contains(key) || !parent.at(key).is_number()) {
-            throw std::runtime_error(context + ": falta numero requerido '" + key + "'");
+        void validate_vehicle(const VehicleConfig& v, const std::string& context) {
+            if (v.schema_version != "1.0") {
+                throw std::runtime_error(context + ": schema_version no soportada: " + v.schema_version);
+            }
+            if (v.name.empty()) {
+                throw std::runtime_error(context + ": name no puede estar vacio");
+            }
+            if (v.mass_kg <= 0.0 || v.wheelbase_m <= 0.0 || v.cg_height_m <= 0.0) {
+                throw std::runtime_error(context + ": mass_kg, wheelbase_m y cg_height_m deben ser mayores que 0");
+            }
+            if (v.front_weight_dist <= 0.0 || v.front_weight_dist >= 1.0) {
+                throw std::runtime_error(context + ": front_weight_dist debe estar entre 0 y 1");
+            }
+            if (v.track_front_m <= 0.0 || v.track_rear_m <= 0.0) {
+                throw std::runtime_error(context + ": track_front_m y track_rear_m deben ser mayores que 0");
+            }
+            if (v.lltd_front <= 0.0 || v.lltd_front >= 1.0) {
+                throw std::runtime_error(context + ": lltd_front debe estar entre 0 y 1");
+            }
+            if (v.brake_bias_front <= 0.0 || v.brake_bias_front >= 1.0) {
+                throw std::runtime_error(context + ": brake_bias_front debe estar entre 0 y 1");
+            }
+            if (v.frontal_area_m2 < 0.0 || v.cl < 0.0 || v.cd < 0.0) {
+                throw std::runtime_error(context + ": parametros aero frontal_area_m2, cl y cd deben ser >= 0");
+            }
+            if (v.aero_balance_front < 0.0 || v.aero_balance_front > 1.0) {
+                throw std::runtime_error(context + ": aero_balance_front debe estar entre 0 y 1");
+            }
+            if (v.mu_lat <= 0.0 || v.mu_long_accel <= 0.0 || v.mu_long_brake <= 0.0) {
+                throw std::runtime_error(context + ": coeficientes mu de neumatico deben ser mayores que 0");
+            }
+            if (v.load_sensitivity < 0.0) {
+                throw std::runtime_error(context + ": load_sensitivity debe ser >= 0");
+            }
+            if (v.max_power_W <= 0.0 || v.max_speed_mps <= 0.0) {
+                throw std::runtime_error(context + ": max_power_W y max_speed_mps deben ser mayores que 0");
+            }
+            if (v.drivetrain_efficiency <= 0.0 || v.drivetrain_efficiency > 1.0) {
+                throw std::runtime_error(context + ": drivetrain_efficiency debe estar en (0, 1]");
+            }
+            if (v.rolling_resistance_coeff < 0.0) {
+                throw std::runtime_error(context + ": rolling_resistance_coeff debe ser >= 0");
+            }
         }
-        const double value = parent.at(key).get<double>();
-        if (!std::isfinite(value)) {
-            throw std::runtime_error(context + ": valor no finito en '" + key + "'");
-        }
-        return value;
-    }
 
-    bool require_bool(
-        const Json& parent,
-        const std::string& key,
-        const std::string& context
-    ) {
-        if (!parent.contains(key) || !parent.at(key).is_boolean()) {
-            throw std::runtime_error(context + ": falta booleano requerido '" + key + "'");
+        void validate_track(const TrackConfig& t, const std::string& context) {
+            if (t.schema_version != "1.0") {
+                throw std::runtime_error(context + ": schema_version no soportada: " + t.schema_version);
+            }
+            if (t.name.empty()) {
+                throw std::runtime_error(context + ": name no puede estar vacio");
+            }
+            if (t.air_density_kgpm3 <= 0.0) {
+                throw std::runtime_error(context + ": air_density_kgpm3 debe ser mayor que 0");
+            }
+            if (t.segments.empty()) {
+                throw std::runtime_error(context + ": segments no puede estar vacio");
+            }
         }
-        return parent.at(key).get<bool>();
-    }
-
-    SegmentType parse_segment_type(const std::string& raw, const std::string& context) {
-        if (raw == "straight") {
-            return SegmentType::Straight;
-        }
-        if (raw == "left_corner") {
-            return SegmentType::LeftCorner;
-        }
-        if (raw == "right_corner") {
-            return SegmentType::RightCorner;
-        }
-        throw std::runtime_error(
-            context + ": tipo de segmento invalido '" + raw +
-            "' (usa straight, left_corner o right_corner)"
-        );
-    }
-
-    void ensure_parent_dir(const std::filesystem::path& path) {
-        if (!path.parent_path().empty()) {
-            std::filesystem::create_directories(path.parent_path());
-        }
-    }
-
-    void validate_vehicle(const VehicleConfig& v, const std::string& context) {
-        if (v.schema_version != "1.0") {
-            throw std::runtime_error(context + ": schema_version no soportada: " + v.schema_version);
-        }
-        if (v.name.empty()) {
-            throw std::runtime_error(context + ": name no puede estar vacio");
-        }
-        if (v.mass_kg <= 0.0 || v.wheelbase_m <= 0.0 || v.cg_height_m <= 0.0) {
-            throw std::runtime_error(context + ": mass_kg, wheelbase_m y cg_height_m deben ser mayores que 0");
-        }
-        if (v.front_weight_dist <= 0.0 || v.front_weight_dist >= 1.0) {
-            throw std::runtime_error(context + ": front_weight_dist debe estar entre 0 y 1");
-        }
-        if (v.track_front_m <= 0.0 || v.track_rear_m <= 0.0) {
-            throw std::runtime_error(context + ": track_front_m y track_rear_m deben ser mayores que 0");
-        }
-        if (v.frontal_area_m2 < 0.0 || v.cl < 0.0 || v.cd < 0.0) {
-            throw std::runtime_error(context + ": parametros aero frontal_area_m2, cl y cd deben ser >= 0");
-        }
-        if (v.aero_balance_front < 0.0 || v.aero_balance_front > 1.0) {
-            throw std::runtime_error(context + ": aero_balance_front debe estar entre 0 y 1");
-        }
-        if (v.mu_lat <= 0.0 || v.mu_long_accel <= 0.0 || v.mu_long_brake <= 0.0) {
-            throw std::runtime_error(context + ": coeficientes mu de neumatico deben ser mayores que 0");
-        }
-        if (v.max_power_W <= 0.0 || v.max_speed_mps <= 0.0) {
-            throw std::runtime_error(context + ": max_power_w y max_speed_mps deben ser mayores que 0");
-        }
-        if (v.drivetrain_efficiency <= 0.0 || v.drivetrain_efficiency > 1.0) {
-            throw std::runtime_error(context + ": drivetrain_efficiency debe estar en (0, 1]");
-        }
-        if (v.rolling_resistance_coeff < 0.0) {
-            throw std::runtime_error(context + ": rolling_resistance_coeff debe ser >= 0");
-        }
-    }
-
-    void validate_track(const TrackConfig& t, const std::string& context) {
-        if (t.schema_version != "1.0") {
-            throw std::runtime_error(context + ": schema_version no soportada: " + t.schema_version);
-        }
-        if (t.name.empty()) {
-            throw std::runtime_error(context + ": name no puede estar vacio");
-        }
-        if (t.air_density_kgpm3 <= 0.0) {
-            throw std::runtime_error(context + ": air_density_kgpm3 debe ser mayor que 0");
-        }
-        if (t.segments.empty()) {
-            throw std::runtime_error(context + ": segments no puede estar vacio");
-        }
-    }
 
     } 
 
@@ -186,19 +254,35 @@ namespace apexbench {
         v.track_front_m = require_double(j, "track_front_m", context);
         v.track_rear_m = require_double(j, "track_rear_m", context);
 
+        v.lltd_front = v.front_weight_dist;
+        v.brake_bias_front = 0.66;
+        if (j.contains("chassis")) {
+            if (!j.at("chassis").is_object()) {
+                throw std::runtime_error(context + ": el campo opcional 'chassis' debe ser un objeto");
+            }
+            const Json& chassis = j.at("chassis");
+            const std::string chassis_ctx = context + "[chassis]";
+            v.lltd_front = optional_double(chassis, "lltd_front", v.front_weight_dist, chassis_ctx);
+            v.brake_bias_front = optional_double(chassis, "brake_bias_front", 0.66, chassis_ctx);
+        }
+
         v.frontal_area_m2 = require_double(aero, "frontal_area_m2", context + " [aero]");
         v.cl = require_double(aero, "cl", context + " [aero]");
         v.cd = require_double(aero, "cd", context + " [aero]");
         v.aero_balance_front = require_double(aero, "aero_balance_front", context + " [aero]");
 
-        v.mu_lat = require_double(tires, "mu_lat", context + " [tires]");
-        v.mu_long_accel = require_double(tires, "mu_long_accel", context + " [tires]");
-        v.mu_long_brake = require_double(tires, "mu_long_brake", context + " [tires]");
+        const std::string tires_ctx = context + "[tires]";
+        v.mu_lat = require_double(tires, "mu_lat", tires_ctx);
+        v.mu_long_accel = require_double(tires, "mu_long_accel", tires_ctx);
+        v.mu_long_brake = require_double(tires, "mu_long_brake", tires_ctx);
+        v.load_sensitivity = optional_double(tires, "load_sensitivity", 0.00015, tires_ctx);
 
-        v.max_power_W = require_double(powertrain, "max_power_w", context + " [powertrain]");
-        v.drivetrain_efficiency = require_double(powertrain, "drivetrain_efficiency", context + " [powertrain]");
-        v.max_speed_mps = require_double(powertrain, "max_speed_mps", context + " [powertrain]");
-        v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", context + " [powertrain]");
+        const std::string pt_ctx = context + "[powertrain]";
+        v.max_power_W = require_double(powertrain, "max_power_W", pt_ctx);
+        v.drivetrain_efficiency = require_double(powertrain, "drivetrain_efficiency", pt_ctx);
+        v.max_speed_mps = require_double(powertrain, "max_speed_mps", pt_ctx);
+        v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", pt_ctx);
+        v.drive_layout = parse_drive_layout(optional_string(powertrain, "drive_layout", "rwd", pt_ctx), pt_ctx);
 
         validate_vehicle(v, context);
         return v;
@@ -389,6 +473,16 @@ namespace apexbench {
                 << s.drag_N << ','
                 << s.normal_load_N << ','
                 << s.fx_tire_N << ','
+                << s.fz_fl_N << ','
+                << s.fz_fr_N << ','
+                << s.fz_rl_N << ','
+                << s.fz_rr_N << ','
+                << s.dfz_long_N << ','
+                << s.dfz_lat_front_N << ','
+                << s.dfz_lat_rear_N << ','
+                << s.rho_y_front << ','
+                << s.rho_y_rear << ','
+                << (s.wheel_lift ? 1 : 0) << ','
                 << s.throttle << ','
                 << s.brake << ','
                 << s.phase << '\n';
@@ -417,14 +511,18 @@ namespace apexbench {
         const SimulationSummary& sim = result.summary;
         OrderedJson summary = {
             {"schema_version", "1.0"},
-            {"stage", "point_mass_3pass"},
+            {"stage", sim.solver_model},
             {"vehicle", {
                 {"name", vehicle.name},
                 {"mass_kg", vehicle.mass_kg},
-                {"max_power_w", vehicle.max_power_W},
+                {"max_power_W", vehicle.max_power_W},
+                {"drive_layout", drive_layout_to_string(vehicle.drive_layout)},
+                {"lltd_front", vehicle.lltd_front},
+                {"brake_bias_front", vehicle.brake_bias_front},
                 {"mu_lat", vehicle.mu_lat},
                 {"mu_long_accel", vehicle.mu_long_accel},
-                {"mu_long_brake", vehicle.mu_long_brake}
+                {"mu_long_brake", vehicle.mu_long_brake},
+                {"load_sensitivity", vehicle.load_sensitivity}
             }},
             {"track", {
                 {"name", track.name},
@@ -442,6 +540,7 @@ namespace apexbench {
                 {"closure_error_m", geometry.closure_error_m}
             }},
             {"simulation", {
+                {"solver_model", sim.solver_model},
                 {"lap_time_s", sim.lap_time_s},
                 {"avg_speed_mps", sim.avg_speed_mps},
                 {"avg_speed_kph", sim.avg_speed_kph},
@@ -452,9 +551,14 @@ namespace apexbench {
                 {"peak_lat_g", sim.peak_lat_g},
                 {"peak_accel_g", sim.peak_accel_g},
                 {"peak_brake_g", sim.peak_brake_g},
+                {"min_wheel_load_N", sim.min_wheel_load_N},
+                {"max_wheel_load_N", sim.max_wheel_load_N},
+                {"wheel_lift_events", sim.wheel_lift_events},
                 {"accel_fraction", sim.accel_fraction},
                 {"braking_fraction", sim.braking_fraction},
                 {"corner_limit_fraction", sim.corner_limit_fraction},
+                {"understeer_limit_fraction", sim.understeer_limit_fraction},
+                {"oversteer_limit_fraction", sim.oversteer_limit_fraction},
                 {"top_speed_fraction", sim.top_speed_fraction}
             }}
         };

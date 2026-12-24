@@ -15,6 +15,20 @@ namespace apexbench {
         RightCorner,
     };
 
+    enum class SolverModel {
+
+        PointMass,
+        LoadTransfer
+
+    };
+
+    enum class DriveLayout {
+
+        Rwd,
+        Fwd,
+        Awd
+    };
+
     struct VehicleConfig {
         
         std::string schema_version{};
@@ -27,6 +41,9 @@ namespace apexbench {
         double track_front_m = 0.0;
         double track_rear_m = 0.0;
 
+        double lltd_front = 0.0;
+        double brake_bias_front = 0.0;
+
         double frontal_area_m2 = 0.0;
         double cl = 0.0;
         double cd = 0.0;
@@ -35,11 +52,14 @@ namespace apexbench {
         double mu_lat = 0.0;
         double mu_long_accel = 0.0;
         double mu_long_brake = 0.0;
+        double load_sensitivity = 0.0;
 
         double max_power_W = 0.0;
         double drivetrain_efficiency = 0.0;
         double max_speed_mps = 0.0;
         double rolling_resistance_coeff = 0.0;
+
+        DriveLayout drive_layout = DriveLayout::Rwd;
 
     };
 
@@ -93,6 +113,20 @@ namespace apexbench {
 
     };
 
+    struct WheelLoads {
+        double fz_front_axle_N = 0.0;
+        double fz_rear_axle_N = 0.0;
+        double fz_fl_N = 0.0;
+        double fz_fr_N = 0.0;
+        double fz_rl_N = 0.0;
+        double fz_rr_N = 0.0;
+        double dfz_long_N = 0.0;
+        double dfz_lat_front_N = 0.0;
+        double dfz_lat_rear_N = 0.0;
+        bool wheel_lift = false;
+        bool rollover = false;
+    };
+
     struct TelemetrySample {
 
         std::size_t index = 0;
@@ -126,6 +160,17 @@ namespace apexbench {
         double normal_load_N = 0.0;
         double fx_tire_N = 0.0;
 
+        double fz_fl_N = 0.0;
+        double fz_fr_N = 0.0;
+        double fz_rl_N = 0.0;
+        double fz_rr_N = 0.0;
+        double dfz_long_N = 0.0;
+        double dfz_lat_front_N = 0.0;
+        double dfz_lat_rear_N = 0.0;
+        double rho_y_front = 0.0;
+        double rho_y_rear = 0.0;
+        bool wheel_lift = false;
+
         double throttle = 0.0;
         double brake = 0.0;
         std::string phase{};
@@ -133,6 +178,8 @@ namespace apexbench {
     };
     
     struct SimulationSummary {
+
+        std::string solver_model{};
 
         double lap_time_s = 0.0;
         double avg_speed_mps = 0.0;
@@ -144,9 +191,14 @@ namespace apexbench {
         double peak_lat_g = 0.0;
         double peak_accel_g = 0.0;
         double peak_brake_g = 0.0;
+        double min_wheel_load_N = 0.0;
+        double max_wheel_load_N = 0.0;
+        std::size_t wheel_lift_events = 0;
         double accel_fraction = 0.0;
         double braking_fraction = 0.0;
         double corner_limit_fraction = 0.0;
+        double understeer_limit_fraction = 0.0;
+        double oversteer_limit_fraction = 0.0;
         double top_speed_fraction = 0.0;
 
     };

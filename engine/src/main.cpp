@@ -19,6 +19,7 @@ namespace {
         std::filesystem::path out_csv = "output/track_discretized.csv";
         std::filesystem::path out_telemetry = "output/telemetry.csv";
         std::filesystem::path out_json = "output/summary.json";
+        apexbench::SolverModel model = apexbench::SolverModel::LoadTransfer;
         double target_ds_m = 1.0;
         bool show_help = false;
     };
@@ -30,6 +31,18 @@ namespace {
             throw std::runtime_error("Valor invalido para " + flag + ": " + raw);
         }
         return value;
+    }
+
+    apexbench::SolverModel parse_model(const std::string& raw) {
+        if (raw == "point_mass") {
+            return apexbench::SolverModel::PointMass;
+        }
+        if (raw == "load_transfer") {
+            return apexbench::SolverModel::LoadTransfer;
+        }
+        throw std::runtime_error(
+            "Modelo invalido '" + raw + "' (usa point_mass o load_transfer)"
+        );
     }
 
     CliOptions parse_args(int argc, char* argv[]) {
@@ -50,7 +63,9 @@ namespace {
                 opts.vehicle_path = val;
             } else if (arg == "--track") {
                 opts.track_path = val;
-            } else if (arg == "--ds") {
+            } else if (arg == "--model") {
+                opts.model = parse_model(val);
+            }else if (arg == "--ds") {
                 opts.target_ds_m = parse_positive_double(val, arg);
             } else if (arg == "--out-csv") {
                 opts.out_csv = val;
@@ -74,6 +89,7 @@ namespace {
             << "Opciones:\n"
             << "  --vehicle <ruta>        JSON del vehiculo (default: data/vehicles/fsae_baseline.json)\n"
             << "  --track <ruta>          JSON del circuito (default: data/tracks/oval_test.json)\n"
+            << "  --model <nombre>        point_mass | load_transfer (default: load_transfer)\n"
             << "  --ds <metros>           Paso objetivo de discretizacion (default: 1.0)\n"
             << "  --out-csv <ruta>        CSV de pista discretizada (default: output/track_discretized.csv)\n"
             << "  --out-telemetry <ruta>  CSV de telemetria LTS (default: output/telemetry.csv)\n"
@@ -94,14 +110,14 @@ int main(int argc, char* argv[]) {
         const apexbench::VehicleConfig vehicle = apexbench::load_vehicle_json(opts.vehicle_path);
         const apexbench::TrackConfig track = apexbench::load_track_json(opts.track_path);
         const apexbench::TrackGeometry geometry = apexbench::discretize_track(track, opts.target_ds_m);
-        const apexbench::SimulationResult result = apexbench::solve_point_mass_3pass(vehicle, track, geometry);
+        const apexbench::SimulationResult result = apexbench::solve_lap(vehicle, track, geometry, opts.model);
 
         apexbench::write_track_csv(opts.out_csv, geometry);
         apexbench::write_telemetry_csv(opts.out_telemetry, result);
         apexbench::write_summary_json(opts.out_json, vehicle, track, geometry, result, opts.target_ds_m);
 
         const apexbench::SimulationSummary& sim = result.summary;
-        std::cout << "=== ApexBench-LTS Engine (3-Pass Point Mass) ===\n";
+        std::cout << "=== ApexBench-LTS Engine (" << sim.solver_model << ") ===\n";
         std::cout << std::fixed << std::setprecision(2);
         std::cout << "Vehiculo      : " << vehicle.name
                 << " (" << vehicle.mass_kg << " kg, "
@@ -125,6 +141,8 @@ int main(int argc, char* argv[]) {
                 << " m/s (" << sim.min_speed_kph << " / " << sim.max_speed_kph << " km/h)\n";
         std::cout << "Pico G lat    : " << sim.peak_lat_g << " G\n";
         std::cout << "Pico G acc/fr : +" << sim.peak_accel_g << " / -" << sim.peak_brake_g << " G\n";
+        std::cout << "Carga rueda   : min " << sim.min_wheel_load_N << " N  /  max " << sim.max_wheel_load_N << " N  (lift: " << sim.wheel_lift_events << " nodos)\n";
+        std::cout << "Balance curva : subviraje " << (sim.understeer_limit_fraction * 100.0) << " % / sobreviraje " << (sim.oversteer_limit_fraction * 100.0) << " %\n";
         std::cout << "Telemetria    : " << opts.out_telemetry.string() << '\n';
         std::cout << "Resumen JSON  : " << opts.out_json.string() << '\n';
         return 0;
