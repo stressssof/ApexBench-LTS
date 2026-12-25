@@ -198,6 +198,30 @@ namespace apexbench {
             if (v.aero_balance_front < 0.0 || v.aero_balance_front > 1.0) {
                 throw std::runtime_error(context + ": aero_balance_front debe estar entre 0 y 1");
             }
+            if (v.ride_height_front_static_m < 0.0 || v.ride_height_rear_static_m < 0.0 || v.min_ride_height_m < 0.0) {
+                throw std::runtime_error(context + ": alturas de suspension deben ser >= 0");
+            }
+            if (v.heave_stiffness_front_Npm < 0.0 || v.heave_stiffness_rear_Npm < 0.0) {
+                throw std::runtime_error(context + ": rigideces de suspension deben ser >= 0");
+            }
+            if (v.heave_stiffness_front_Npm > 0.0 && v.ride_height_front_static_m < v.min_ride_height_m) {
+                throw std::runtime_error(context + ": ride_height_front_static_m debe ser >= min_ride_height_m");
+            }
+            if (v.heave_stiffness_rear_Npm > 0.0 && v.ride_height_rear_static_m < v.min_ride_height_m) {
+                throw std::runtime_error(context + ": ride_height_rear_static_m debe ser >= min_ride_height_m");
+            }
+            if (v.cl_min < 0.0 || v.cl_min > v.cl_max || v.cl < v.cl_min || v.cl > v.cl_max) {
+                throw std::runtime_error(context + ": limites [cl_min, cl_max] invalidos o cl fuera de rango");
+            }
+            if (v.cd_min < 0.0 || v.cd_min > v.cd_max || v.cd < v.cd_min || v.cd > v.cd_max) {
+                throw std::runtime_error(context + ": limites [cd_min, cd_max] invalidos o cd fuera de rango");
+            }
+            if (v.aero_balance_front_min < 0.0 || v.aero_balance_front_max > 1.0 ||
+                v.aero_balance_front_min > v.aero_balance_front_max ||
+                v.aero_balance_front < v.aero_balance_front_min ||
+                v.aero_balance_front > v.aero_balance_front_max) {
+                throw std::runtime_error(context + ": limites de aero_balance_front invalidos o fuera de rango");
+            }
             if (v.mu_lat <= 0.0 || v.mu_long_accel <= 0.0 || v.mu_long_brake <= 0.0) {
                 throw std::runtime_error(context + ": coeficientes mu de neumatico deben ser mayores que 0");
             }
@@ -266,10 +290,39 @@ namespace apexbench {
             v.brake_bias_front = optional_double(chassis, "brake_bias_front", 0.66, chassis_ctx);
         }
 
-        v.frontal_area_m2 = require_double(aero, "frontal_area_m2", context + " [aero]");
-        v.cl = require_double(aero, "cl", context + " [aero]");
-        v.cd = require_double(aero, "cd", context + " [aero]");
-        v.aero_balance_front = require_double(aero, "aero_balance_front", context + " [aero]");
+        if (j.contains("suspension")) {
+            if (!j.at("suspension").is_object()) {
+                throw std::runtime_error(context + ": el campo opcional 'suspension' debe ser un objeto");
+            }
+            const Json& susp = j.at("suspension");
+            const std::string susp_ctx = context + " [suspension]";
+            v.ride_height_front_static_m = optional_double(susp, "ride_height_front_static_m", 0.0, susp_ctx);
+            v.ride_height_rear_static_m = optional_double(susp, "ride_height_rear_static_m", 0.0, susp_ctx);
+            v.min_ride_height_m = optional_double(susp, "min_ride_height_m", 0.0, susp_ctx);
+            v.heave_stiffness_front_Npm = optional_double(susp, "heave_stiffness_front_Npm", 0.0, susp_ctx);
+            v.heave_stiffness_rear_Npm = optional_double(susp, "heave_stiffness_rear_Npm", 0.0, susp_ctx);
+        }
+
+        const std::string aero_ctx = context + " [aero]";
+        v.frontal_area_m2 = require_double(aero, "frontal_area_m2", aero_ctx);
+        v.cl = require_double(aero, "cl", aero_ctx);
+        v.cd = require_double(aero, "cd", aero_ctx);
+        v.aero_balance_front = require_double(aero, "aero_balance_front", aero_ctx);
+        v.dcl_dh_front_1pm = optional_double(aero, "dcl_dh_front_1pm", 0.0, aero_ctx);
+        v.dcl_dh_rear_1pm = optional_double(aero, "dcl_dh_rear_1pm", 0.0, aero_ctx);
+        v.dcl_dpitch_1pdeg = optional_double(aero, "dcl_dpitch_1pdeg", 0.0, aero_ctx);
+        v.dcd_dh_front_1pm = optional_double(aero, "dcd_dh_front_1pm", 0.0, aero_ctx);
+        v.dcd_dh_rear_1pm = optional_double(aero, "dcd_dh_rear_1pm", 0.0, aero_ctx);
+        v.dcd_dpitch_1pdeg = optional_double(aero, "dcd_dpitch_1pdeg", 0.0, aero_ctx);
+        v.dbal_dh_front_1pm = optional_double(aero, "dbal_dh_front_1pm", 0.0, aero_ctx);
+        v.dbal_dh_rear_1pm = optional_double(aero, "dbal_dh_rear_1pm", 0.0, aero_ctx);
+        v.dbal_dpitch_1pdeg = optional_double(aero, "dbal_dpitch_1pdeg", 0.0, aero_ctx);
+        v.cl_min = optional_double(aero, "cl_min", 0.0, aero_ctx);
+        v.cl_max = optional_double(aero, "cl_max", std::max(10.0, v.cl), aero_ctx);
+        v.cd_min = optional_double(aero, "cd_min", 0.0, aero_ctx);
+        v.cd_max = optional_double(aero, "cd_max", std::max(10.0, v.cd), aero_ctx);
+        v.aero_balance_front_min = optional_double(aero, "aero_balance_front_min", 0.0, aero_ctx);
+        v.aero_balance_front_max = optional_double(aero, "aero_balance_front_max", 1.0, aero_ctx);
 
         const std::string tires_ctx = context + "[tires]";
         v.mu_lat = require_double(tires, "mu_lat", tires_ctx);
@@ -443,8 +496,11 @@ namespace apexbench {
 
         out << "index,segment_index,s_m,ds_m,time_s,dt_s,x_m,y_m,heading_rad,"
             << "curvature_1pm,grip_scale,v_apex_mps,v_fwd_mps,v_bwd_mps,v_mps,v_kph,"
-            << "ax_mps2,ay_mps2,g_long,g_lat,g_total,downforce_n,drag_n,normal_load_n,"
-            << "fx_tire_n,throttle,brake,phase\n";
+            << "ax_mps2,ay_mps2,g_long,g_lat,g_total,downforce_N,drag_N,normal_load_N,"
+            << "fx_tire_N,fz_fl_N,fz_fr_N,fz_rl_N,fz_rr_N,dfz_long_N,dfz_lat_front_N,"
+            << "dfz_lat_rear_N,rho_y_front,rho_y_rear,wheel_lift,ride_height_front_m,"
+            << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
+            << "aero_iterations,aero_converged,throttle,brake,phase\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -483,6 +539,14 @@ namespace apexbench {
                 << s.rho_y_front << ','
                 << s.rho_y_rear << ','
                 << (s.wheel_lift ? 1 : 0) << ','
+                << s.ride_height_front_m << ','
+                << s.ride_height_rear_m << ','
+                << s.pitch_deg << ','
+                << s.cl_eff << ','
+                << s.cd_eff << ','
+                << s.aero_balance_front_eff << ','
+                << s.aero_iterations << ','
+                << (s.aero_converged ? 1 : 0) << ','
                 << s.throttle << ','
                 << s.brake << ','
                 << s.phase << '\n';
@@ -554,6 +618,8 @@ namespace apexbench {
                 {"min_wheel_load_N", sim.min_wheel_load_N},
                 {"max_wheel_load_N", sim.max_wheel_load_N},
                 {"wheel_lift_events", sim.wheel_lift_events},
+                {"max_aero_iterations", sim.max_aero_iterations},
+                {"aero_non_converged_events", sim.aero_non_converged_events},
                 {"accel_fraction", sim.accel_fraction},
                 {"braking_fraction", sim.braking_fraction},
                 {"corner_limit_fraction", sim.corner_limit_fraction},

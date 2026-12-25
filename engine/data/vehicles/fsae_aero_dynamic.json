@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "name": "FSAE Dynamic Aero 2026",
+  "mass_kg": 280.0,
+  "wheelbase_m": 1.55,
+  "cg_height_m": 0.28,
+  "front_weight_dist": 0.45,
+  "track_front_m": 1.22,
+  "track_rear_m": 1.18,
+  "chassis": {
+    "lltd_front": 0.48,
+    "brake_bias_front": 0.66
+  },
+  "suspension": {
+    "ride_height_front_static_m": 0.030,
+    "ride_height_rear_static_m": 0.040,
+    "min_ride_height_m": 0.010,
+    "heave_stiffness_front_Npm": 90000.0,
+    "heave_stiffness_rear_Npm": 100000.0
+  },
+  "aero": {
+    "frontal_area_m2": 1.10,
+    "cl": 1.80,
+    "cd": 1.05,
+    "aero_balance_front": 0.42,
+    "dcl_dh_front_1pm": -12.0,
+    "dcl_dh_rear_1pm": -6.0,
+    "dcl_dpitch_1pdeg": 0.08,
+    "dcd_dh_front_1pm": -3.0,
+    "dcd_dh_rear_1pm": -1.5,
+    "dcd_dpitch_1pdeg": 0.03,
+    "dbal_dh_front_1pm": -2.0,
+    "dbal_dh_rear_1pm": 0.5,
+    "dbal_dpitch_1pdeg": 0.02,
+    "cl_min": 1.0,
+    "cl_max": 2.6,
+    "cd_min": 0.85,
+    "cd_max": 1.45,
+    "aero_balance_front_min": 0.30,
+    "aero_balance_front_max": 0.60
+  },
+  "tires": {
+    "mu_lat": 1.45,
+    "mu_long_accel": 1.25,
+    "mu_long_brake": 1.45,
+    "load_sensitivity": 0.00015
+  },
+  "powertrain": {
+    "max_power_W": 60000.0,
+    "drivetrain_efficiency": 0.90,
+    "max_speed_mps": 35.0,
+    "rolling_resistance_coeff": 0.015,
+    "drive_layout": "rwd"
+  }
+}

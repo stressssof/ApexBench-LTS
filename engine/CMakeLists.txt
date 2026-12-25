@@ -6,24 +6,68 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_executable(apexbench_engine
-    src/main.cpp
+function(apexbench_set_warnings target_name)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+add_library(apexbench_core STATIC
     src/io.cpp
     src/solver.cpp
 )
 
-target_include_directories(apexbench_engine
-    PRIVATE
+target_include_directories(apexbench_core
+    PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-target_include_directories(apexbench_engine
+target_include_directories(apexbench_core
     SYSTEM PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
-if(MSVC)
-    target_compile_options(apexbench_engine PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(apexbench_engine PRIVATE -Wall -Wextra -Wpedantic)
+apexbench_set_warnings(apexbench_core)
+
+add_executable(apexbench_engine
+    src/main.cpp
+)
+
+target_link_libraries(apexbench_engine
+    PRIVATE
+        apexbench_core
+)
+
+apexbench_set_warnings(apexbench_engine)
+
+include(CTest)
+
+if(BUILD_TESTING)
+    add_executable(apexbench_tests
+        tests/test_engine.cpp
+    )
+
+    target_link_libraries(apexbench_tests
+        PRIVATE
+            apexbench_core
+    )
+
+   target_compile_definitions(apexbench_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_tests)
+
+    add_test(
+        NAME apexbench_unit_and_regression
+        COMMAND apexbench_tests
+    )
+
+    add_test(
+        NAME apexbench_cli_help
+        COMMAND apexbench_engine --help
+    )
 endif()

@@ -49,6 +49,29 @@ namespace apexbench {
         double cd = 0.0;
         double aero_balance_front = 0.0;
 
+        double ride_height_front_static_m = 0.0;
+        double ride_height_rear_static_m = 0.0;
+        double min_ride_height_m = 0.0;
+        double heave_stiffness_front_Npm = 0.0;
+        double heave_stiffness_rear_Npm = 0.0;
+
+        double dcl_dh_front_1pm = 0.0;
+        double dcl_dh_rear_1pm = 0.0;
+        double dcl_dpitch_1pdeg = 0.0;
+        double dcd_dh_front_1pm = 0.0;
+        double dcd_dh_rear_1pm = 0.0;
+        double dcd_dpitch_1pdeg = 0.0;
+        double dbal_dh_front_1pm = 0.0;
+        double dbal_dh_rear_1pm = 0.0;
+        double dbal_dpitch_1pdeg = 0.0;
+
+        double cl_min = 0.0;
+        double cl_max = 10.0;
+        double cd_min = 0.0;
+        double cd_max = 10.0;
+        double aero_balance_front_min = 0.0;
+        double aero_balance_front_max = 1.0;
+
         double mu_lat = 0.0;
         double mu_long_accel = 0.0;
         double mu_long_brake = 0.0;
@@ -125,6 +148,17 @@ namespace apexbench {
         double dfz_lat_rear_N = 0.0;
         bool wheel_lift = false;
         bool rollover = false;
+
+        double downforce_N = 0.0;
+        double drag_N = 0.0;
+        double cl_eff = 0.0;
+        double cd_eff = 0.0;
+        double aero_balance_front_eff = 0.0;
+        double ride_height_front_m = 0.0;
+        double ride_height_rear_m = 0.0;
+        double pitch_deg = 0.0;
+        int aero_iterations = 0;
+        bool aero_converged = true;
     };
 
     struct TelemetrySample {
@@ -170,6 +204,15 @@ namespace apexbench {
         double rho_y_front = 0.0;
         double rho_y_rear = 0.0;
         bool wheel_lift = false;
+        double ride_height_front_m = 0.0;
+        double ride_height_rear_m = 0.0;
+        double pitch_deg = 0.0;
+        double cl_eff = 0.0;
+        double cd_eff = 0.0;
+        double aero_balance_front_eff = 0.0;
+        int aero_iterations = 0;
+        bool aero_converged = true;
+
 
         double throttle = 0.0;
         double brake = 0.0;
@@ -194,6 +237,8 @@ namespace apexbench {
         double min_wheel_load_N = 0.0;
         double max_wheel_load_N = 0.0;
         std::size_t wheel_lift_events = 0;
+        int max_aero_iterations = 0;
+        std::size_t aero_non_converged_events = 0;
         double accel_fraction = 0.0;
         double braking_fraction = 0.0;
         double corner_limit_fraction = 0.0;
