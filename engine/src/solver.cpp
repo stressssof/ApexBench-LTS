@@ -1,4 +1,5 @@
 #include "apexbench/solver.hpp"
+#include "apexbench/tire_model.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,11 @@ namespace apexbench {
             double max_speed_mps = 0.0;
 
             DriveLayout drive_layout = DriveLayout::Rwd;
+            TireModelType tire_model = TireModelType::LinearLoadSensitive;
+            PacejkaAxleModel pacejka_front{};
+            PacejkaAxleModel pacejka_rear{};
+            double max_mu_accel_bound = 0.0;
+            double max_mu_brake_bound = 0.0;
 
         };
 
@@ -150,6 +156,23 @@ namespace apexbench {
             p.wheel_power_W = v.max_power_W * v.drivetrain_efficiency;
             p.max_speed_mps = v.max_speed_mps;
             p.drive_layout = v.drive_layout;
+            p.tire_model = v.tire_model;
+            p.max_mu_accel_bound = v.mu_long_accel;
+            p.max_mu_brake_bound = v.mu_long_brake;
+            if (v.tire_model == TireModelType::PacejkaCombined) {
+                p.pacejka_front = build_pacejka_axle_model(v.pacejka_front, p.fz_ref_N);
+                p.pacejka_rear = build_pacejka_axle_model(v.pacejka_rear, p.fz_ref_N);
+                p.max_mu_accel_bound = std::max({
+                    v.mu_long_accel,
+                    p.pacejka_front.params.mu_long_accel,
+                    p.pacejka_rear.params.mu_long_accel
+                });
+                p.max_mu_brake_bound = std::max({
+                    v.mu_long_brake,
+                    p.pacejka_front.params.mu_long_brake,
+                    p.pacejka_rear.params.mu_long_brake
+                });
+            }
             return p;
 
         };
@@ -379,13 +402,17 @@ namespace apexbench {
         ) {
             AxleUtilization rho{};
 
-            const double fy_cap_front = grip_scale * (
-                effective_mu(p, p.mu_lat, wl.fz_fl_N) * wl.fz_fl_N + effective_mu(p, p.mu_lat, wl.fz_fr_N) * wl.fz_fr_N
-            );
+            const double fy_cap_front = (p.tire_model == TireModelType::PacejkaCombined)
+                ? grip_scale * pacejka_axle_peak_fy_N(p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N)
+                : grip_scale * (
+                    effective_mu(p, p.mu_lat, wl.fz_fl_N) * wl.fz_fl_N + effective_mu(p, p.mu_lat, wl.fz_fr_N) * wl.fz_fr_N
+                );
 
-            const double fy_cap_rear = grip_scale * (
-                effective_mu(p, p.mu_lat, wl.fz_rl_N) * wl.fz_rl_N + effective_mu(p, p.mu_lat, wl.fz_rr_N) * wl.fz_rr_N
-            );
+            const double fy_cap_rear = (p.tire_model == TireModelType::PacejkaCombined)
+                ? grip_scale * pacejka_axle_peak_fy_N(p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N)
+                : grip_scale * (
+                    effective_mu(p, p.mu_lat, wl.fz_rl_N) * wl.fz_rl_N + effective_mu(p, p.mu_lat, wl.fz_rr_N) * wl.fz_rr_N
+                );
 
             const double fy_req_total = p.mass_kg * std::abs(ay_mps2);
             const double fy_req_front = fy_req_total * p.front_weight_dist;
@@ -429,19 +456,46 @@ namespace apexbench {
             return raw_cap * ellipse;
         };
 
+        double pacejka_axle_cap_from_rho_N(
+            const PacejkaAxleModel& model,
+            double fz_left_N,
+            double fz_right_N,
+            double rho_y,
+            double grip_scale,
+            bool is_accel
+        ) {
+            if (rho_y >= 1.0) {
+                return 0.0;
+            }
+            const double fy_peak = pacejka_axle_peak_fy_N(model, fz_left_N, fz_right_N);
+            const double fy_unscaled = rho_y * fy_peak;
+            return grip_scale * pacejka_axle_long_cap_N(
+                model, fz_left_N, fz_right_N, fy_unscaled, is_accel
+            );
+        }
+
         double driven_tire_accel_cap_N(
             const PhysicsParams& p,
             const WheelLoads& wl,
             const AxleUtilization& rho,
             double grip_scale
         ){
-            const double cap_front = axle_long_cap_N(
-                p, p.mu_accel, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale
-            );
+            const bool is_pacejka = (p.tire_model == TireModelType::PacejkaCombined);
+            const double cap_front = is_pacejka
+                ? pacejka_axle_cap_from_rho_N(
+                    p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale, true
+                )
+                : axle_long_cap_N(
+                    p, p.mu_accel, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale
+                );
 
-            const double cap_rear = axle_long_cap_N(
-                p, p.mu_accel, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale
-            );
+            const double cap_rear = is_pacejka
+                ? pacejka_axle_cap_from_rho_N(
+                    p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale, true
+                )
+                : axle_long_cap_N(
+                    p, p.mu_accel, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale
+                );
 
             if (p.drive_layout == DriveLayout::Rwd) {
                 return cap_rear;
@@ -460,13 +514,22 @@ namespace apexbench {
             const AxleUtilization& rho,
             double grip_scale
         ) {
-            const double cap_front = axle_long_cap_N(
-                p, p.mu_brake, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale
-            );
+            const bool is_pacejka = (p.tire_model == TireModelType::PacejkaCombined);
+            const double cap_front = is_pacejka
+                ? pacejka_axle_cap_from_rho_N(
+                    p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale, false
+                )
+                : axle_long_cap_N(
+                    p, p.mu_brake, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale
+                );
 
-            const double cap_rear = axle_long_cap_N(
-                p, p.mu_brake, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale
-            );
+            const double cap_rear = is_pacejka
+                ? pacejka_axle_cap_from_rho_N(
+                    p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale, false
+                )
+                : axle_long_cap_N(
+                    p, p.mu_brake, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale
+                );
 
             const double limit_from_front = cap_front / p.brake_bias_front;
             const double limit_from_rear = cap_rear / (1.0 - p.brake_bias_front);
@@ -695,7 +758,7 @@ namespace apexbench {
             const double df_max = p.has_dynamic_aero ? (q_dyn * p.cl_max) : df_min;
             const double dr_min = p.has_dynamic_aero ? (q_dyn * p.cd_min) : drag_N(p, v);
             const double f_resist_min = dr_min + p.c_rr * (p.weight_N + df_min);
-            const double f_tire_bound = kMaxMuScale * grip_scale * p.mu_accel * (p.weight_N + df_max);  
+            const double f_tire_bound = kMaxMuScale * grip_scale * p.max_mu_accel_bound * (p.weight_N + df_max); 
             const double f_upper = std::min(engine_force_N(p, v), f_tire_bound);
             const double hi_init = std::max(0.0, (f_upper - f_resist_min) / p.mass_kg);
 
@@ -762,7 +825,7 @@ namespace apexbench {
             const double dr_max = p.has_dynamic_aero ? (q_dyn * p.cd_max) : drag_N(p, v);
             const double fz_max = p.weight_N + df_max;
             const double f_resist_max = dr_max + p.c_rr * fz_max;
-            const double f_brake_bound = kMaxMuScale * grip_scale * p.mu_brake * fz_max;
+            const double f_brake_bound = kMaxMuScale * grip_scale * p.max_mu_brake_bound * fz_max;
             const double hi_init = (f_brake_bound + f_resist_max) / p.mass_kg;
 
             if (lt_can_achieve_decel(p, v, abs_curvature, grip_scale, hi_init)) {
@@ -1099,6 +1162,58 @@ namespace apexbench {
             sample.aero_balance_front_eff = wl.aero_balance_front_eff;
             sample.aero_iterations = wl.aero_iterations;
             sample.aero_converged = wl.aero_converged;
+            if (use_lt && p.tire_model == TireModelType::PacejkaCombined) {
+                double fx_front_N = 0.0;
+                double fx_rear_N = 0.0;
+                if (fx_tire_N < -1.0) {
+                    fx_front_N = fx_tire_N * p.brake_bias_front;
+                    fx_rear_N = fx_tire_N * (1.0 - p.brake_bias_front);
+                } else if (p.drive_layout == DriveLayout::Rwd) {
+                    fx_rear_N = fx_tire_N;
+                } else if (p.drive_layout == DriveLayout::Fwd) {
+                    fx_front_N = fx_tire_N;
+                } else {
+                    const double cap_f = pacejka_axle_cap_from_rho_N(
+                        p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N, rho.front, pt.grip_scale, true
+                    );
+                    const double cap_r = pacejka_axle_cap_from_rho_N(
+                        p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N, rho.rear, pt.grip_scale, true
+                    );
+
+                    const double cap_sum = cap_f + cap_r;
+                    const double front_split = (cap_sum > 1e-6) ? (cap_f / cap_sum) : 0.5;
+                    fx_front_N = fx_tire_N * front_split;
+                    fx_rear_N = fx_tire_N * (1.0 - front_split);
+                }
+
+                const double inv_grip = (pt.grip_scale > 1e-12) ? (1.0 / pt.grip_scale) : 1.0;
+                const double fy_front_N = p.mass_kg * ay_mps2 * p.front_weight_dist;
+                const double fy_rear_N = p.mass_kg * ay_mps2 * (1.0 - p.front_weight_dist);
+
+                const AxleSlipState slip_f = invert_pacejka_axle_slip(
+                    p.pacejka_front,
+                    wl.fz_fl_N,
+                    wl.fz_fr_N,
+                    fx_front_N * inv_grip,
+                    fy_front_N * inv_grip
+                );
+
+                const AxleSlipState slip_r = invert_pacejka_axle_slip(
+                    p.pacejka_rear,
+                    wl.fz_rl_N,
+                    wl.fz_rr_N,
+                    fx_rear_N * inv_grip,
+                    fy_rear_N * inv_grip
+                );
+
+                sample.alpha_front_deg = slip_f.alpha_deg;
+                sample.alpha_rear_deg = slip_r.alpha_deg;
+                sample.kappa_front = slip_f.kappa;
+                sample.kappa_rear = slip_r.kappa;
+                sample.understeer_angle_deg = std::abs(slip_f.alpha_deg) - std::abs(slip_r.alpha_deg);
+                sample.tire_saturated = slip_f.saturated || slip_r.saturated;
+            }
+
             sample.throttle = throttle;
             sample.brake = brake;
             sample.phase = phase;
@@ -1124,6 +1239,22 @@ namespace apexbench {
             summary.max_aero_iterations = std::max(summary.max_aero_iterations, wl.aero_iterations);
             if (!wl.aero_converged) {
                 ++summary.aero_non_converged_events;
+            }
+            summary.max_abs_alpha_front_deg = std::max(
+                summary.max_abs_alpha_front_deg,
+                std::abs(sample.alpha_front_deg)
+            );
+            summary.max_abs_alpha_rear_deg = std::max(
+                summary.max_abs_alpha_rear_deg,
+                std::abs(sample.alpha_rear_deg)
+            );
+            summary.max_abs_kappa = std::max({
+                summary.max_abs_kappa,
+                std::abs(sample.kappa_front),
+                std::abs(sample.kappa_rear)
+            });
+            if (sample.tire_saturated) {
+                ++summary.tire_saturated_events;
             }
 
             if (has_interval) {

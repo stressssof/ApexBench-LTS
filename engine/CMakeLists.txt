@@ -17,6 +17,7 @@ endfunction()
 add_library(apexbench_core STATIC
     src/io.cpp
     src/solver.cpp
+    src/tire_model.cpp
 )
 
 target_include_directories(apexbench_core

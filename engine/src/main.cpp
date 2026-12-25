@@ -9,6 +9,7 @@
 
 #include "apexbench/io.hpp"
 #include "apexbench/solver.hpp"
+#include "apexbench/tire_model.hpp"
 #include "apexbench/types.hpp"
 
 namespace {
@@ -19,6 +20,7 @@ namespace {
         std::filesystem::path out_csv = "output/track_discretized.csv";
         std::filesystem::path out_telemetry = "output/telemetry.csv";
         std::filesystem::path out_json = "output/summary.json";
+        std::filesystem::path export_tire_curve{};
         apexbench::SolverModel model = apexbench::SolverModel::LoadTransfer;
         double target_ds_m = 1.0;
         bool show_help = false;
@@ -73,6 +75,8 @@ namespace {
                 opts.out_telemetry = val;
             } else if (arg == "--out-json") {
                 opts.out_json = val;
+            } else if (arg == "--export-tire-curve") {
+                opts.export_tire_curve = val;
             } else {
                 throw std::runtime_error("Opcion desconocida: " + arg);
             }
@@ -94,6 +98,7 @@ namespace {
             << "  --out-csv <ruta>        CSV de pista discretizada (default: output/track_discretized.csv)\n"
             << "  --out-telemetry <ruta>  CSV de telemetria LTS (default: output/telemetry.csv)\n"
             << "  --out-json <ruta>       JSON de resumen (default: output/summary.json)\n"
+            << "  --export-tire-curve <ruta>  CSV de curvas Pacejka (requiere pacejka_combined)\n"
             << "  --help, -h              Muestra esta ayuda\n";
     }
 
@@ -108,6 +113,10 @@ int main(int argc, char* argv[]) {
         }
 
         const apexbench::VehicleConfig vehicle = apexbench::load_vehicle_json(opts.vehicle_path);
+        if (!opts.export_tire_curve.empty()) {
+            apexbench::export_tire_curves_csv(opts.export_tire_curve, vehicle);
+            std::cout << "Curvas Pacejka: " << opts.export_tire_curve.string() << '\n';
+        }
         const apexbench::TrackConfig track = apexbench::load_track_json(opts.track_path);
         const apexbench::TrackGeometry geometry = apexbench::discretize_track(track, opts.target_ds_m);
         const apexbench::SimulationResult result = apexbench::solve_lap(vehicle, track, geometry, opts.model);
@@ -143,6 +152,12 @@ int main(int argc, char* argv[]) {
         std::cout << "Pico G acc/fr : +" << sim.peak_accel_g << " / -" << sim.peak_brake_g << " G\n";
         std::cout << "Carga rueda   : min " << sim.min_wheel_load_N << " N  /  max " << sim.max_wheel_load_N << " N  (lift: " << sim.wheel_lift_events << " nodos)\n";
         std::cout << "Balance curva : subviraje " << (sim.understeer_limit_fraction * 100.0) << " % / sobreviraje " << (sim.oversteer_limit_fraction * 100.0) << " %\n";
+        if (vehicle.tire_model == apexbench::TireModelType::PacejkaCombined) {
+            std::cout << "Pacejka picos : |aF| " << sim.max_abs_alpha_front_deg
+                      << " deg / |aR| " << sim.max_abs_alpha_rear_deg
+                      << " deg / |k| " << sim.max_abs_kappa
+                      << " (sat: " << sim.tire_saturated_events << " nodos)\n";
+        }
         std::cout << "Telemetria    : " << opts.out_telemetry.string() << '\n';
         std::cout << "Resumen JSON  : " << opts.out_json.string() << '\n';
         return 0;
