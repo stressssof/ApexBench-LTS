@@ -29,6 +29,25 @@ namespace apexbench {
         Awd
     };
 
+    enum class TireModelType {
+        LinearLoadSensitive,
+        PacejkaCombined
+    };
+
+    struct PacejkaAxleConfig {
+        double mu_lat = 0.0;
+        double mu_long_accel = 0.0;
+        double mu_long_brake = 0.0;
+        double load_sensitivity = 0.0;
+        double reference_load_N = 0.0;
+        double B_lat = 13.5;
+        double C_lat = 1.30;
+        double E_lat = -0.50;
+        double B_long = 11.0;
+        double C_long = 1.65;
+        double E_long = -0.20;
+    };
+
     struct VehicleConfig {
         
         std::string schema_version{};
@@ -76,6 +95,9 @@ namespace apexbench {
         double mu_long_accel = 0.0;
         double mu_long_brake = 0.0;
         double load_sensitivity = 0.0;
+        TireModelType tire_model = TireModelType::LinearLoadSensitive;
+        PacejkaAxleConfig pacejka_front{};
+        PacejkaAxleConfig pacejka_rear{};
 
         double max_power_W = 0.0;
         double drivetrain_efficiency = 0.0;
@@ -212,6 +234,12 @@ namespace apexbench {
         double aero_balance_front_eff = 0.0;
         int aero_iterations = 0;
         bool aero_converged = true;
+        double alpha_front_deg = 0.0;
+        double alpha_rear_deg = 0.0;
+        double kappa_front = 0.0;
+        double kappa_rear = 0.0;
+        double understeer_angle_deg = 0.0;
+        bool tire_saturated = false;
 
 
         double throttle = 0.0;
@@ -239,6 +267,10 @@ namespace apexbench {
         std::size_t wheel_lift_events = 0;
         int max_aero_iterations = 0;
         std::size_t aero_non_converged_events = 0;
+        double max_abs_alpha_front_deg = 0.0;
+        double max_abs_alpha_rear_deg = 0.0;
+        double max_abs_kappa = 0.0;
+        std::size_t tire_saturated_events = 0;
         double accel_fraction = 0.0;
         double braking_fraction = 0.0;
         double corner_limit_fraction = 0.0;

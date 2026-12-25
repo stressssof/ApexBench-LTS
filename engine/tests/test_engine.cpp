@@ -17,6 +17,7 @@
 #include "apexbench/io.hpp"
 #include "apexbench/solver.hpp"
 #include "apexbench/types.hpp"
+#include "apexbench/tire_model.hpp"
 
 
 namespace {
@@ -389,13 +390,13 @@ namespace {
 
         std::string header;
         std::getline(in, header);
-        expect_true(count_csv_fields(header) == 46, "Cabecera telemetry.csv debe tener 46 columnas");
+        expect_true(count_csv_fields(header) == 52, "Cabecera telemetry.csv debe tener 52 columnas");
 
         std::size_t data_rows = 0;
         std::string row;
         while (std::getline(in, row)) {
             if (!row.empty()) {
-                expect_true(count_csv_fields(row) == 46, "Cada fila CSV debe tener 46 columnas");
+                expect_true(count_csv_fields(row) == 52, "Cada fila CSV debe tener 52 columnas");
                 ++data_rows;
             }
         }
@@ -439,6 +440,147 @@ namespace {
         expect_throws([&]() { (void)apexbench::load_track_json(tmp_file.path()); }, "Recta con radius_m != 0");
         
     }
+
+    void test_pacejka_magic_formula_odd_symmetry_and_peak() {
+        const apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_pacejka.json"));
+        const double fz_ref = 0.25 * v.mass_kg * apexbench::kGravityMps2;
+        const apexbench::PacejkaAxleModel front = apexbench::build_pacejka_axle_model(v.pacejka_front, fz_ref);
+
+        const double alpha_p = front.alpha_peak_rad;
+        const apexbench::TireForceResult at_peak = apexbench::evaluate_pacejka_combined(front, fz_ref, alpha_p, 0.0);
+        const apexbench::TireForceResult at_neg = apexbench::evaluate_pacejka_combined(front, fz_ref, -alpha_p, 0.0);
+        const apexbench::TireForceResult past_peak = apexbench::evaluate_pacejka_combined(front, fz_ref, 2.5 * alpha_p, 0.0);
+
+        expect_near(at_peak.fy_N, front.params.mu_lat * fz_ref, 1e-6, "Pico lateral a Fz ref");
+        expect_near(at_peak.fx_N, 0.0, 1e-12, "Fx cero en deriva pura");
+        expect_near(at_neg.fy_N, -at_peak.fy_N, 1e-9, "Simetria impar Fy(-alpha)");
+        expect_true(past_peak.fy_N < at_peak.fy_N && past_peak.fy_N > 0.0, "Caida post-pico lateral");
+
+        const double kappa_p = front.kappa_peak;
+        const apexbench::TireForceResult brake_p = apexbench::evaluate_pacejka_combined(front, fz_ref, 0.0, -kappa_p);
+        const apexbench::TireForceResult accel_p = apexbench::evaluate_pacejka_combined(front, fz_ref, 0.0, kappa_p);
+        expect_near(accel_p.fx_N, front.params.mu_long_accel * fz_ref, 1e-6, "Pico traccion");
+        expect_near(brake_p.fx_N, -front.params.mu_long_brake * fz_ref, 1e-6, "Pico frenada");
+    }
+
+    void test_pacejka_combined_slip_coupling() {
+        const apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_pacejka.json"));
+        const double fz_ref = 0.25 * v.mass_kg * apexbench::kGravityMps2;
+        const apexbench::PacejkaAxleModel model = apexbench::build_pacejka_axle_model(v.pacejka_front, fz_ref);
+
+        const apexbench::TireForceResult pure = apexbench::evaluate_pacejka_combined(
+            model, fz_ref, 0.7 * model.alpha_peak_rad, 0.0
+        );
+        const apexbench::TireForceResult comb = apexbench::evaluate_pacejka_combined(
+            model, fz_ref, 0.7 * model.alpha_peak_rad, -0.5 * model.kappa_peak
+        );
+        expect_true(std::abs(comb.fy_N) < std::abs(pure.fy_N), "Frenada debe reducir Fy disponible");
+        expect_true(comb.fx_N < 0.0, "Frenada combinada debe producir Fx negativa");
+
+        const double dx_max = apexbench::pacejka_axle_peak_fx_N(model, fz_ref, fz_ref, true);
+        const double dy_max = apexbench::pacejka_axle_peak_fy_N(model, fz_ref, fz_ref);
+        const double fx_req = 0.40 * dx_max;
+        const double fy_req = 0.50 * dy_max;
+        const apexbench::AxleSlipState slip = apexbench::invert_pacejka_axle_slip(
+            model, fz_ref, fz_ref, fx_req, fy_req
+        );
+        const apexbench::TireForceResult round_trip = apexbench::evaluate_pacejka_combined(
+            model, fz_ref, slip.alpha_rad, slip.kappa
+        );
+        expect_near(2.0 * round_trip.fx_N, fx_req, 1e-4, "Round-trip Fx combinado");
+        expect_near(2.0 * round_trip.fy_N, fy_req, 1e-4, "Round-trip Fy combinado");
+        expect_true(!slip.saturated, "Punto interior no debe saturar");
+    }
+
+    void test_pacejka_load_sensitivity_monotonic_mu() {
+        const apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_pacejka.json"));
+        const double fz_ref = 0.25 * v.mass_kg * apexbench::kGravityMps2;
+        const apexbench::PacejkaAxleModel model = apexbench::build_pacejka_axle_model(v.pacejka_front, fz_ref);
+
+        const apexbench::TireForceResult low = apexbench::evaluate_pacejka_combined(model, 400.0, model.alpha_peak_rad, 0.0);
+        const apexbench::TireForceResult high = apexbench::evaluate_pacejka_combined(model, 1200.0, model.alpha_peak_rad, 0.0);
+
+        expect_true(high.mu_y_eff < low.mu_y_eff, "Sensibilidad a la carga debe reducir mu efectivo");
+        expect_true(high.fy_N > low.fy_N, "Mayor carga debe seguir generando mas fuerza total");
+    }
+
+    void test_regression_pacejka_vehicle() {
+        const apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_pacejka.json"));
+        const apexbench::TrackConfig t = apexbench::load_track_json(source_file("data/tracks/oval_test.json"));
+        const apexbench::TrackGeometry geom = apexbench::discretize_track(t, 1.0);
+        const apexbench::SimulationResult res = apexbench::solve_load_transfer_3pass(v, t, geom);
+
+        expect_true(v.tire_model == apexbench::TireModelType::PacejkaCombined, "Modelo Pacejka cargado");
+        expect_near(res.summary.lap_time_s, 15.237061, 1e-4, "Pacejka lap_time_s");
+        expect_true(res.summary.aero_non_converged_events == 0, "Aero debe converger con Pacejka");
+        expect_near(res.summary.max_abs_alpha_front_deg, 10.028970, 1e-3, "Pacejka max_abs_alpha_front_deg");
+        expect_near(res.summary.max_abs_alpha_rear_deg, 5.782441, 1e-3, "Pacejka max_abs_alpha_rear_deg");
+        expect_near(res.summary.max_abs_kappa, 0.118674, 1e-3, "Pacejka max_abs_kappa");
+        expect_true(res.summary.tire_saturated_events == 158, "Pacejka tire_saturated_events debe ser 158");
+
+        ScopedTempFile curve_csv("apexbench_test_tire_curves.csv");
+        apexbench::export_tire_curves_csv(curve_csv.path(), v);
+        std::ifstream in(curve_csv.path());
+        expect_true(in.is_open(), "Debe abrir CSV de curvas Pacejka");
+        std::string header;
+        std::getline(in, header);
+        expect_true(count_csv_fields(header) == 11, "Cabecera de curvas Pacejka debe tener 11 columnas");
+        std::size_t rows = 0;
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.empty()) {
+                expect_true(count_csv_fields(line) == 11, "Cada fila de curvas Pacejka debe tener 11 columnas");
+                ++rows;
+            }
+        }
+        expect_true(rows == 2330, "Exportacion de curvas Pacejka debe generar 2330 filas");
+    }
+
+    void test_io_validation_rejects_bad_pacejka() {
+        ScopedTempFile tmp("apexbench_test_bad_pacejka.json");
+        const auto make_json = [](const std::string& model, const std::string& pacejka_body) {
+            return R"json({
+                "schema_version": "1.0",
+                "name": "Bad Pacejka",
+                "mass_kg": 280.0,
+                "wheelbase_m": 1.55,
+                "cg_height_m": 0.28,
+                "front_weight_dist": 0.45,
+                "track_front_m": 1.22,
+                "track_rear_m": 1.18,
+                "aero": { "frontal_area_m2": 1.1, "cl": 1.8, "cd": 1.05, "aero_balance_front": 0.42 },
+                "tires": {
+                    "model": ")json" + model + R"json(",
+                    "mu_lat": 1.45,
+                    "mu_long_accel": 1.25,
+                    "mu_long_brake": 1.45,
+                    "load_sensitivity": 0.00015,
+                    "pacejka": { )json" + pacejka_body + R"json( }
+                },
+                "powertrain": {
+                    "max_power_W": 60000.0,
+                    "drivetrain_efficiency": 0.90,
+                    "max_speed_mps": 35.0,
+                    "rolling_resistance_coeff": 0.015,
+                    "drive_layout": "rwd"
+                }
+            })json";
+        };
+
+        tmp.write_text(make_json("modelo_inexistente", R"json("B_lat": 13.5)json"));
+        expect_throws([&]() { (void)apexbench::load_vehicle_json(tmp.path()); }, "tires.model invalido");
+
+        tmp.write_text(make_json("pacejka_combined", R"json("C_lat": 2.5)json"));
+        expect_throws([&]() { (void)apexbench::load_vehicle_json(tmp.path()); }, "C_lat fuera de (1, 2)");
+
+        tmp.write_text(make_json("pacejka_combined", R"json("E_lat": 1.2)json"));
+        expect_throws([&]() { (void)apexbench::load_vehicle_json(tmp.path()); }, "E_lat >= 1");
+
+        tmp.write_text(make_json("pacejka_combined", R"json("B_long": 0.0)json"));
+        expect_throws([&]() { (void)apexbench::load_vehicle_json(tmp.path()); }, "B_long <= 0");
+    }
+
+
 }
 
 int main() {
@@ -454,7 +596,12 @@ int main() {
         {"wheel_lift_and_rollover_flags", test_wheel_lift_and_rollover_flags},
         {"analytical_skidpad_point_mass", test_analytical_skidpad_point_mass},
         {"telemetry_csv_column_alignment", test_telemetry_csv_column_alignment},
-        {"io_validation_rejects_bad_inputs", test_io_validation_rejects_bad_inputs}
+        {"io_validation_rejects_bad_inputs", test_io_validation_rejects_bad_inputs},
+        {"pacejka_magic_formula_odd_symmetry_and_peak", test_pacejka_magic_formula_odd_symmetry_and_peak},
+        {"pacejka_combined_slip_coupling", test_pacejka_combined_slip_coupling},
+        {"pacejka_load_sensitivity_monotonic_mu", test_pacejka_load_sensitivity_monotonic_mu},
+        {"regression_pacejka_vehicle", test_regression_pacejka_vehicle},
+        {"io_validation_rejects_bad_pacejka", test_io_validation_rejects_bad_pacejka}
 
     };
 

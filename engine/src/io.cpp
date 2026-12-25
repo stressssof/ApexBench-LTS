@@ -1,4 +1,5 @@
 #include "apexbench/io.hpp"
+#include "apexbench/tire_model.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -170,6 +171,44 @@ namespace apexbench {
             }
         }
 
+        TireModelType parse_tire_model(const std::string& raw, const std::string& context) {
+            if (raw == "linear_load_sensitive") {
+                return TireModelType::LinearLoadSensitive;
+            }
+            if (raw == "pacejka_combined") {
+                return TireModelType::PacejkaCombined;
+            }
+            throw std::runtime_error(
+                context + ": model de neumatico invalido '" + raw +
+                "' (usa linear_load_sensitive o pacejka_combined)"
+            );
+        }
+
+         std::string tire_model_to_string(TireModelType model) {
+            if (model == TireModelType::PacejkaCombined) {
+                return "pacejka_combined";
+            }
+            return "linear_load_sensitive";
+        }
+
+        void apply_pacejka_overrides(
+            const Json& obj,
+            PacejkaAxleConfig& cfg,
+            const std::string& context
+        ) {
+            cfg.mu_lat = optional_double(obj, "mu_lat", cfg.mu_lat, context);
+            cfg.mu_long_accel = optional_double(obj, "mu_long_accel", cfg.mu_long_accel, context);
+            cfg.mu_long_brake = optional_double(obj, "mu_long_brake", cfg.mu_long_brake, context);
+            cfg.load_sensitivity = optional_double(obj, "load_sensitivity", cfg.load_sensitivity, context);
+            cfg.reference_load_N = optional_double(obj, "reference_load_N", cfg.reference_load_N, context);
+            cfg.B_lat = optional_double(obj, "B_lat", cfg.B_lat, context);
+            cfg.C_lat = optional_double(obj, "C_lat", cfg.C_lat, context);
+            cfg.E_lat = optional_double(obj, "E_lat", cfg.E_lat, context);
+            cfg.B_long = optional_double(obj, "B_long", cfg.B_long, context);
+            cfg.C_long = optional_double(obj, "C_long", cfg.C_long, context);
+            cfg.E_long = optional_double(obj, "E_long", cfg.E_long, context);
+        }
+
         void validate_vehicle(const VehicleConfig& v, const std::string& context) {
             if (v.schema_version != "1.0") {
                 throw std::runtime_error(context + ": schema_version no soportada: " + v.schema_version);
@@ -227,6 +266,10 @@ namespace apexbench {
             }
             if (v.load_sensitivity < 0.0) {
                 throw std::runtime_error(context + ": load_sensitivity debe ser >= 0");
+            }
+            if (v.tire_model == TireModelType::PacejkaCombined) {
+                validate_pacejka_axle_config(v.pacejka_front, context + " [tires.pacejka.front]");
+                validate_pacejka_axle_config(v.pacejka_rear, context + " [tires.pacejka.rear]");
             }
             if (v.max_power_W <= 0.0 || v.max_speed_mps <= 0.0) {
                 throw std::runtime_error(context + ": max_power_W y max_speed_mps deben ser mayores que 0");
@@ -325,10 +368,50 @@ namespace apexbench {
         v.aero_balance_front_max = optional_double(aero, "aero_balance_front_max", 1.0, aero_ctx);
 
         const std::string tires_ctx = context + "[tires]";
+        v.tire_model = parse_tire_model(
+            optional_string(tires, "model", "linear_load_sensitive", tires_ctx),
+            tires_ctx
+        );
         v.mu_lat = require_double(tires, "mu_lat", tires_ctx);
         v.mu_long_accel = require_double(tires, "mu_long_accel", tires_ctx);
         v.mu_long_brake = require_double(tires, "mu_long_brake", tires_ctx);
         v.load_sensitivity = optional_double(tires, "load_sensitivity", 0.00015, tires_ctx);
+
+        const double fallback_fz_ref = 0.25 * v.mass_kg * kGravityMps2;
+        PacejkaAxleConfig base_pacejka{};
+        base_pacejka.mu_lat = v.mu_lat;
+        base_pacejka.mu_long_accel = v.mu_long_accel;
+        base_pacejka.mu_long_brake = v.mu_long_brake;
+        base_pacejka.load_sensitivity = v.load_sensitivity;
+        base_pacejka.reference_load_N = fallback_fz_ref;
+
+        v.pacejka_front = base_pacejka;
+        v.pacejka_rear = base_pacejka;
+
+        if (tires.contains("pacejka")) {
+            if (!tires.at("pacejka").is_object()) {
+                throw std::runtime_error(tires_ctx + ": el campo opcional 'pacejka' debe ser un objeto");
+            }
+
+            const Json& p_json = tires.at("pacejka");
+            const std::string p_ctx = tires_ctx + "[pacejka]";
+            apply_pacejka_overrides(p_json, base_pacejka, p_ctx);
+            v.pacejka_front = base_pacejka;
+            v.pacejka_rear = base_pacejka;
+
+            if (p_json.contains("front")) {
+                if (!p_json.at("front").is_object()) {
+                    throw std::runtime_error(p_ctx + ": el campo opcional 'front' debe ser un objeto");
+                }
+                apply_pacejka_overrides(p_json.at("front"), v.pacejka_front, p_ctx + "[front]");
+            }
+            if (p_json.contains("rear")) {
+                if (!p_json.at("rear").is_object()) {
+                    throw std::runtime_error(p_ctx + ": el campo opcional 'rear' debe ser un objeto");
+                }
+                apply_pacejka_overrides(p_json.at("rear"), v.pacejka_rear, p_ctx + "[rear]");
+            }
+        }
 
         const std::string pt_ctx = context + "[powertrain]";
         v.max_power_W = require_double(powertrain, "max_power_W", pt_ctx);
@@ -500,7 +583,9 @@ namespace apexbench {
             << "fx_tire_N,fz_fl_N,fz_fr_N,fz_rl_N,fz_rr_N,dfz_long_N,dfz_lat_front_N,"
             << "dfz_lat_rear_N,rho_y_front,rho_y_rear,wheel_lift,ride_height_front_m,"
             << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
-            << "aero_iterations,aero_converged,throttle,brake,phase\n";
+            << "aero_iterations,aero_converged,alpha_front_deg,alpha_rear_deg,"
+            << "kappa_front,kappa_rear,understeer_angle_deg,tire_saturated,"
+            << "throttle,brake,phase\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -547,6 +632,12 @@ namespace apexbench {
                 << s.aero_balance_front_eff << ','
                 << s.aero_iterations << ','
                 << (s.aero_converged ? 1 : 0) << ','
+                << s.alpha_front_deg << ','
+                << s.alpha_rear_deg << ','
+                << s.kappa_front << ','
+                << s.kappa_rear << ','
+                << s.understeer_angle_deg << ','
+                << (s.tire_saturated ? 1 : 0) << ','
                 << s.throttle << ','
                 << s.brake << ','
                 << s.phase << '\n';
@@ -586,7 +677,8 @@ namespace apexbench {
                 {"mu_lat", vehicle.mu_lat},
                 {"mu_long_accel", vehicle.mu_long_accel},
                 {"mu_long_brake", vehicle.mu_long_brake},
-                {"load_sensitivity", vehicle.load_sensitivity}
+                {"load_sensitivity", vehicle.load_sensitivity},
+                {"tire_model", tire_model_to_string(vehicle.tire_model)}
             }},
             {"track", {
                 {"name", track.name},
@@ -620,6 +712,10 @@ namespace apexbench {
                 {"wheel_lift_events", sim.wheel_lift_events},
                 {"max_aero_iterations", sim.max_aero_iterations},
                 {"aero_non_converged_events", sim.aero_non_converged_events},
+                {"max_abs_alpha_front_deg", sim.max_abs_alpha_front_deg},
+                {"max_abs_alpha_rear_deg", sim.max_abs_alpha_rear_deg},
+                {"max_abs_kappa", sim.max_abs_kappa},
+                {"tire_saturated_events", sim.tire_saturated_events},
                 {"accel_fraction", sim.accel_fraction},
                 {"braking_fraction", sim.braking_fraction},
                 {"corner_limit_fraction", sim.corner_limit_fraction},
