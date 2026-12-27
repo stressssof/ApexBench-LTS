@@ -223,3 +223,7 @@ __marimo__/
 .streamlit/secrets.toml
 engine/build/
 engine/output/
+
+desktop/build/
+desktop/third_party/
+apexbench_desktop.ini
