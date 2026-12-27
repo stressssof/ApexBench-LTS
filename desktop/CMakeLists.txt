@@ -66,10 +66,19 @@ target_link_libraries(imgui_implot
 
 add_executable(apexbench_desktop
     src/main.cpp
+    src/app_actions.cpp
+    src/ui_helpers.cpp
     src/data_loader.cpp
     src/theme.cpp
     src/file_dialog.cpp
     src/core_bridge.cpp
+    src/panels/menu_toolbar.cpp
+    src/panels/session_panel.cpp
+    src/panels/solver_panel.cpp
+    src/panels/track_panel.cpp
+    src/panels/gg_panel.cpp
+    src/panels/channels_panel.cpp
+    src/panels/tire_curves_panel.cpp
 )
 
 target_include_directories(apexbench_desktop
