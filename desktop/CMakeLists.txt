@@ -68,6 +68,8 @@ add_executable(apexbench_desktop
     src/main.cpp
     src/data_loader.cpp
     src/theme.cpp
+    src/file_dialog.cpp
+    src/core_bridge.cpp
 )
 
 target_include_directories(apexbench_desktop
@@ -88,6 +90,10 @@ target_link_libraries(apexbench_desktop
         apexbench_core
         imgui_implot
 )
+
+if(WIN32)
+    target_link_libraries(apexbench_desktop PRIVATE comdlg32)
+endif()
 
 target_compile_definitions(apexbench_desktop
     PRIVATE

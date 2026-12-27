@@ -15,10 +15,16 @@ namespace apex {
         const char* menu_reset_zoom = "Reset plot zoom";
         const char* menu_reset_layout = "Reset dock layout";
 
+        const char* menu_open_vehicle = "Open vehicle JSON...";
+        const char* menu_open_track = "Open track JSON...";
+        const char* menu_save_live_csv = "Save live telemetry CSV...";
+
         const char* menu_solver = "Solver";
-        const char* menu_solver_note = "In-app runner (linked to apexbench_core) — next milestone";
+        const char* menu_run_solver = "Run simulation";
+        const char* menu_rescan_data = "Rescan data folders";
 
         const char* win_session = "Session";
+        const char* win_solver = "Solver";
         const char* win_track = "Track Map";
         const char* win_gg = "G-G Diagram";
         const char* win_channels = "Telemetry Channels";
