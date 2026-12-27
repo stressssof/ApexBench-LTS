@@ -1,0 +1,199 @@
+#include "core_bridge.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <exception>
+#include <utility>
+
+#include "apexbench/io.hpp"
+#include "apexbench/solver.hpp"
+#include "file_dialog.hpp"
+
+
+
+namespace apex {
+    namespace {
+        std::string ascii_lower(std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) {
+                return static_cast<char>(std::tolower(ch));
+            });
+            return s;
+        }
+    }
+
+    std::vector<std::filesystem::path> scan_json_files(
+        const std::vector<std::filesystem::path>& dirs
+    ) {
+        std::vector<std::filesystem::path> out;
+        for (const auto& dir : dirs) {
+            std::error_code ec;
+            if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
+                continue;
+            }
+            for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+                if (!entry.is_regular_file(ec)) {
+                    continue;
+                }
+                const std::string ext = ascii_lower(path_to_utf8(entry.path().extension()));
+                if (ext == ".json") {
+                    out.push_back(entry.path());
+                }
+            }
+        }
+
+        std::sort(
+            out.begin(),
+            out.end(),
+            [](const std::filesystem::path& a, const std::filesystem::path& b) {
+                return path_to_utf8(a.filename()) < path_to_utf8(b.filename());
+            }
+        );
+        return out;
+    }
+
+    bool execute_live_simulation(
+        const std::filesystem::path& vehicle_path,
+        const std::filesystem::path& track_path,
+        apexbench::SolverModel model,
+        double target_ds_m,
+        const std::string& key,
+        const std::string& label,
+        LiveRunArtifact& out_artifact,
+        RunEntry& out_run,
+        std::string& out_error
+    ) {
+            out_error.clear();
+            if (vehicle_path.empty() || track_path.empty()) {
+                out_error = "Select both a vehicle JSON and a track JSON before running.";
+                return false;
+            }
+            if (!std::isfinite(target_ds_m) || target_ds_m <= 0.0) {
+                out_error = "Step size (ds) must be greater than 0 m.";
+                return false;
+            }
+
+            try {
+                const auto t0 = std::chrono::steady_clock::now();
+                apexbench::VehicleConfig vehicle = apexbench::load_vehicle_json(vehicle_path);
+                apexbench::TrackConfig track = apexbench::load_track_json(track_path);
+                apexbench::TrackGeometry geometry = apexbench::discretize_track(track, target_ds_m);
+                apexbench::SimulationResult result = apexbench::solve_lap(vehicle, track, geometry, model);
+                const auto t1 = std::chrono::steady_clock::now();
+
+                if (result.samples.empty()) {
+                    out_error = "Solver returned zero telemetry samples.";
+                    return false;
+                }
+
+                const std::size_t n = result.samples.size();
+                TelemetryData tel{};
+                tel.s_m.reserve(n);
+                tel.time_s.reserve(n);
+                tel.x_m.reserve(n);
+                tel.y_m.reserve(n);
+                tel.v_mps.reserve(n);
+                tel.v_kph.reserve(n);
+                tel.g_lat.reserve(n);
+                tel.g_long.reserve(n);
+                tel.g_total.reserve(n);
+                tel.fz_fl_N.reserve(n);
+                tel.fz_fr_N.reserve(n);
+                tel.fz_rl_N.reserve(n);
+                tel.fz_rr_N.reserve(n);
+                tel.downforce_N.reserve(n);
+                tel.drag_N.reserve(n);
+                tel.alpha_front_deg.reserve(n);
+                tel.alpha_rear_deg.reserve(n);
+                tel.kappa_rear.reserve(n);
+                tel.phase.reserve(n);
+
+                bool any_fz = false;
+                bool any_aero = false;
+                for (const auto& smp : result.samples) {
+                    tel.s_m.push_back(smp.s_m);
+                    tel.time_s.push_back(smp.time_s);
+                    tel.x_m.push_back(smp.x_m);
+                    tel.y_m.push_back(smp.y_m);
+                    tel.v_mps.push_back(smp.v_mps);
+                    tel.v_kph.push_back(smp.v_kph);
+                    tel.g_lat.push_back(smp.g_lat);
+                    tel.g_long.push_back(smp.g_long);
+                    tel.g_total.push_back(smp.g_total);
+                    tel.fz_fl_N.push_back(smp.fz_fl_N);
+                    tel.fz_fr_N.push_back(smp.fz_fr_N);
+                    tel.fz_rl_N.push_back(smp.fz_rl_N);
+                    tel.fz_rr_N.push_back(smp.fz_rr_N);
+                    tel.downforce_N.push_back(smp.downforce_N);
+                    tel.drag_N.push_back(smp.drag_N);
+                    tel.alpha_front_deg.push_back(smp.alpha_front_deg);
+                    tel.alpha_rear_deg.push_back(smp.alpha_rear_deg);
+                    tel.kappa_rear.push_back(smp.kappa_rear);
+                    tel.phase.push_back(smp.phase);
+
+                    if (std::abs(smp.fz_fl_N) > 0.0 || std::abs(smp.fz_fr_N) > 0.0 ||
+                        std::abs(smp.fz_rl_N) > 0.0 || std::abs(smp.fz_rr_N) > 0.0) {
+                        any_fz = true;
+                    }
+                    if (std::abs(smp.downforce_N) > 0.0 || std::abs(smp.drag_N) > 0.0) {
+                        any_aero = true;
+                    }
+                }
+
+                tel.column_count = 0;  // Mark as in-memory run
+                tel.total_length_m = geometry.total_length_m;
+                tel.lap_time_s = result.summary.lap_time_s;
+                tel.has_wheel_loads = any_fz;
+                tel.has_aero = any_aero;
+                tel.has_pacejka = (vehicle.tire_model == apexbench::TireModelType::PacejkaCombined);
+
+                const auto& sim = result.summary;
+                RunSummary sum{};
+                sum.loaded = true;
+                sum.vehicle_name = vehicle.name;
+                sum.track_name = track.name;
+                sum.lap_time_s = sim.lap_time_s;
+                sum.min_speed_kph = sim.min_speed_kph;
+                sum.avg_speed_kph = sim.avg_speed_kph;
+                sum.max_speed_kph = sim.max_speed_kph;
+                sum.peak_lat_g = sim.peak_lat_g;
+                sum.peak_accel_g = sim.peak_accel_g;
+                sum.peak_brake_g = sim.peak_brake_g;
+                sum.wheel_lift_events = static_cast<int>(sim.wheel_lift_events);
+                sum.understeer_limit_fraction = sim.understeer_limit_fraction;
+                sum.oversteer_limit_fraction = sim.oversteer_limit_fraction;
+                sum.max_aero_iterations = sim.max_aero_iterations;
+                sum.aero_non_converged_events = static_cast<int>(sim.aero_non_converged_events);
+                sum.max_abs_alpha_front_deg = sim.max_abs_alpha_front_deg;
+                sum.max_abs_alpha_rear_deg = sim.max_abs_alpha_rear_deg;
+                sum.max_abs_kappa = sim.max_abs_kappa;
+                sum.tire_saturated_events = static_cast<int>(sim.tire_saturated_events);
+
+                RunEntry run{};
+                run.key = key;
+                run.label = label;
+                run.telemetry_file = path_to_utf8(vehicle_path.filename()) + " @ " + path_to_utf8(track_path.filename());
+                run.summary_file = "in-memory";
+                run.telemetry = std::move(tel);
+                run.summary = std::move(sum);
+
+                LiveRunArtifact art{};
+                art.valid = true;
+                art.vehicle = std::move(vehicle);
+                art.track = std::move(track);
+                art.geometry = std::move(geometry);
+                art.result = std::move(result);
+                art.target_ds_m = target_ds_m;
+                art.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+                out_artifact = std::move(art);
+                out_run = std::move(run);
+                return true;
+            } catch (const std::exception& ex) {
+                out_error = ex.what();
+                return false;
+        }
+    }
+
+}

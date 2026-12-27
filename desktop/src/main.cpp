@@ -19,6 +19,10 @@
 #include "data_loader.hpp"
 #include "strings.hpp"
 #include "theme.hpp"
+#include "apexbench/io.hpp"
+#include "apexbench/tire_model.hpp"
+#include "core_bridge.hpp"
+#include "file_dialog.hpp"
 
 namespace {
     enum class TrackColorMode {
@@ -51,6 +55,18 @@ namespace {
 
         apex::LapComparison comparison;
         ImFont* mono_font = nullptr;
+
+        std::vector<std::filesystem::path> vehicle_files;
+        std::vector<std::filesystem::path> track_files;
+        std::filesystem::path selected_vehicle_path;
+        std::filesystem::path selected_track_path;
+        int solver_model_idx = 1;  // 0 = PointMass, 1 = LoadTransfer
+        double target_ds_m = 1.0;
+        bool append_live_run = false;
+        int live_run_counter = 0;
+        apex::LiveRunArtifact last_artifact{};
+        std::string solver_status;
+        bool solver_status_is_error = false;
     };
 
     void refresh_comparison(AppState& state) {
@@ -89,6 +105,144 @@ namespace {
         state.reset_track_limits = true;
         state.reset_gg_limits = true;
         refresh_comparison(state);
+    }
+
+    void refresh_asset_lists(AppState& state) {
+        const std::filesystem::path repo_dir(APEXBENCH_REPO_DIR);
+        state.vehicle_files = apex::scan_json_files({
+            repo_dir / "data" / "vehicles",
+            repo_dir / "engine" / "data" / "vehicles"
+        });
+        state.track_files = apex::scan_json_files({
+            repo_dir / "data" / "tracks",
+            repo_dir / "engine" / "data" / "tracks"
+        });
+
+        if (state.selected_vehicle_path.empty() && !state.vehicle_files.empty()) {
+            state.selected_vehicle_path = state.vehicle_files.front();
+            for (const auto& p : state.vehicle_files) {
+                if (apex::path_to_utf8(p.filename()) == "fsae_pacejka.json") {
+                    state.selected_vehicle_path = p;
+                    break;
+                }
+            }
+        }
+        if (state.selected_track_path.empty() && !state.track_files.empty()) {
+            state.selected_track_path = state.track_files.front();
+        }
+    }
+
+    void save_live_telemetry_dialog(AppState& state) {
+        if (!state.last_artifact.valid) {
+            return;
+        }
+        const auto out_path = apex::save_csv_dialog(
+            "Save telemetry CSV",
+            state.output_dir,
+            "telemetry_live.csv"
+        );
+        if (!out_path) {
+            return;
+        }
+        try {
+            apexbench::write_telemetry_csv(*out_path, state.last_artifact.result);
+            state.solver_status = "Saved telemetry: " + apex::path_to_utf8(out_path->filename());
+            state.solver_status_is_error = false;
+        } catch (const std::exception& ex) {
+            state.solver_status = std::string("Save failed: ") + ex.what();
+            state.solver_status_is_error = true;
+        }
+    }
+
+    void run_solver_from_ui(AppState& state) {
+        const auto model = (state.solver_model_idx == 0)
+        ? apexbench::SolverModel::PointMass
+        : apexbench::SolverModel::LoadTransfer;
+
+        const char* model_tag = (model == apexbench::SolverModel::PointMass) ? "pm" : "lt";
+        const char* model_short = (model == apexbench::SolverModel::PointMass) ? "PM" : "LT";
+
+        const std::string veh_stem = apex::path_to_utf8(state.selected_vehicle_path.stem());
+        std::string key = "live_" + veh_stem + "_" + model_tag;
+        std::string label = "[Live] " + veh_stem + " (" + model_short + ")";
+        if (state.append_live_run) {
+            ++state.live_run_counter;
+            key += "_" + std::to_string(state.live_run_counter);
+            label += " #" + std::to_string(state.live_run_counter);
+        }
+
+        apex::LiveRunArtifact artifact{};
+        apex::RunEntry run{};
+        std::string err;
+        if (!apex::execute_live_simulation(
+            state.selected_vehicle_path,
+            state.selected_track_path,
+            model,
+            state.target_ds_m,
+            key,
+            label,
+            artifact,
+            run,
+            err
+        )) {
+            state.solver_status = err;
+            state.solver_status_is_error = true;
+            return;
+        }
+
+        std::string prev_ref_key;
+        if (!state.session.runs.empty() && state.ref_idx >= 0 && state.ref_idx < static_cast<int>(state.session.runs.size())) {
+            prev_ref_key = state.session.runs[static_cast<std::size_t>(state.ref_idx)].key;
+        }
+
+        int target_idx = -1;
+        if (!state.append_live_run) {
+            for (std::size_t i = 0; i < state.session.runs.size(); ++i) {
+                if (state.session.runs[i].key == key) {
+                    state.session.runs[i] = std::move(run);
+                    target_idx = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        if (target_idx < 0) {
+            state.session.runs.push_back(std::move(run));
+            target_idx = static_cast<int>(state.session.runs.size() - 1);
+        }
+
+        state.cand_idx = target_idx;
+        if (state.session.runs.size() >= 2) {
+            int restored_ref = -1;
+            for (std::size_t i = 0; i < state.session.runs.size(); ++i) {
+                if (state.session.runs[i].key == prev_ref_key && static_cast<int>(i) != state.cand_idx) {
+                    restored_ref = static_cast<int>(i);
+                    break;
+                }
+            }
+            state.ref_idx = (restored_ref >= 0) ? restored_ref : ((state.cand_idx == 0) ? 1 : 0);
+        } else {
+            state.ref_idx = 0;
+        }
+
+        state.last_artifact = std::move(artifact);
+        const auto& tel = state.session.runs[static_cast<std::size_t>(state.cand_idx)].telemetry;
+        state.cursor_s_m = std::clamp(state.cursor_s_m, 0.0, std::max(0.0, tel.total_length_m));
+        state.reset_x_limits = true;
+        state.reset_track_limits = true;
+        state.reset_gg_limits = true;
+        refresh_comparison(state);
+
+        char msg[192];
+        std::snprintf(
+            msg,
+            sizeof(msg),
+            "Done in %.1f ms | Lap %.3f s | %zu pts",
+            state.last_artifact.elapsed_ms,
+            state.last_artifact.result.summary.lap_time_s,
+            state.last_artifact.result.samples.size()
+        );
+        state.solver_status = msg;
+        state.solver_status_is_error = false;
     }
 
     ImVec4 phase_color(const std::string& phase, const apex::Palette& pal) {
@@ -173,6 +327,8 @@ namespace {
         ImGui::DockBuilderDockWindow(txt.win_gg, top_right);
         ImGui::DockBuilderDockWindow(txt.win_channels, bottom);
         ImGui::DockBuilderDockWindow(txt.win_tires, bottom);
+        ImGui::DockBuilderDockWindow(txt.win_solver, left);
+        ImGui::DockBuilderDockWindow(txt.win_session, left);
         ImGui::DockBuilderFinish(dockspace_id);
     }
 
@@ -217,8 +373,32 @@ namespace {
                 }
                 ImGui::EndMenu();
             }
+            if (ImGui::MenuItem(txt.menu_open_vehicle)) {
+                const auto p = apex::open_json_dialog(
+                    "Open vehicle JSON",
+                    std::filesystem::path(APEXBENCH_REPO_DIR) / "engine" / "data" / "vehicles"
+                );
+                if (p) state.selected_vehicle_path = *p;
+            }
+            if (ImGui::MenuItem(txt.menu_open_track)) {
+                const auto p = apex::open_json_dialog(
+                    "Open track JSON",
+                    std::filesystem::path(APEXBENCH_REPO_DIR) / "engine" / "data" / "tracks"
+                );
+                if (p) state.selected_track_path = *p;
+            }
+            if (ImGui::MenuItem(txt.menu_save_live_csv, nullptr, false, state.last_artifact.valid)) {
+                save_live_telemetry_dialog(state);
+            }
+            ImGui::Separator();
+
             if (ImGui::BeginMenu(txt.menu_solver)) {
-                ImGui::MenuItem(txt.menu_solver_note, nullptr, false, false);
+                if (ImGui::MenuItem(txt.menu_run_solver, "F6")) {
+                    run_solver_from_ui(state);
+                }
+                if (ImGui::MenuItem(txt.menu_rescan_data)) {
+                    refresh_asset_lists(state);
+                }
                 ImGui::EndMenu();
             }
             ImGui::EndMenuBar();
@@ -369,7 +549,11 @@ namespace {
                 ImGui::TableSetColumnIndex(1);
                 mono_text(state.mono_font, "%.3f", r.telemetry.lap_time_s);
                 ImGui::TableSetColumnIndex(2);
-                mono_text(state.mono_font, "%zu", r.telemetry.column_count);
+                if (r.telemetry.column_count > 0) {
+                    mono_text(state.mono_font, "%zu", r.telemetry.column_count);
+                } else {
+                    mono_text(state.mono_font, "mem");
+                }
             }
             ImGui::EndTable();
         }
@@ -471,6 +655,50 @@ namespace {
         ImGui::End();
     }
 
+    template <typename ColorFn>
+    void draw_inline_gradient_legend(
+        const char* left_label,
+        const char* right_label,
+        const char* suffix_label,
+        const ImVec4& text_col,
+        bool dark_plots,
+        ColorFn color_at,
+        float bar_width = 180.0f
+    ) {
+        ImGui::TextColored(text_col, "%s", left_label);
+        ImGui::SameLine(0.0f, 8.0f);
+
+        const float line_h = ImGui::GetTextLineHeight();
+        const float bar_h = std::max(8.0f, line_h - 4.0f);
+        const float y_off = (line_h - bar_h) * 0.5f;
+        const ImVec2 base = ImGui::GetCursorScreenPos();
+        const ImVec2 p0(base.x, base.y + y_off);
+        const ImVec2 p1(base.x + bar_width, p0.y + bar_h);
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        constexpr int kSteps = 32;
+        for (int i = 0; i < kSteps; ++i) {
+            const float t0 = static_cast<float>(i) / static_cast<float>(kSteps);
+            const float t1 = static_cast<float>(i + 1) / static_cast<float>(kSteps);
+            const ImVec2 a(p0.x + t0 * bar_width, p0.y);
+            const ImVec2 b(p0.x + t1 * bar_width, p1.y);
+            const ImU32 c0 = ImGui::ColorConvertFloat4ToU32(color_at(static_cast<double>(t0)));
+            const ImU32 c1 = ImGui::ColorConvertFloat4ToU32(color_at(static_cast<double>(t1)));
+            dl->AddRectFilledMultiColor(a, b, c0, c1, c1, c0);
+        }
+
+        const ImU32 border_col = dark_plots ? IM_COL32(255, 255, 255, 70) : IM_COL32(30, 35, 45, 100);
+        dl->AddRect(p0, p1, border_col, 1.0f, 0, 1.0f);
+
+        ImGui::Dummy(ImVec2(bar_width, line_h));
+        ImGui::SameLine(0.0f, 8.0f);
+        ImGui::TextColored(text_col, "%s", right_label);
+        if (suffix_label != nullptr && suffix_label[0] != '\0') {
+            ImGui::SameLine(0.0f, 10.0f);
+            ImGui::TextColored(text_col, "%s", suffix_label);
+        }
+    }
+
     void render_track_window(AppState& state) {
         const auto& txt = apex::ui_text();
         if (!ImGui::Begin(txt.win_track)) {
@@ -484,6 +712,26 @@ namespace {
         }
 
         const auto& tel = state.session.runs[static_cast<std::size_t>(state.cand_idx)].telemetry;
+        double min_v = 0.0;
+        double max_v = 0.0;
+        double v_span = 1.0;
+        if (!tel.v_kph.empty()) {
+            const auto [min_v_it, max_v_it] = std::minmax_element(tel.v_kph.begin(), tel.v_kph.end());
+            min_v = *min_v_it;
+            max_v = *max_v_it;
+            v_span = std::max(1e-6, max_v - min_v);
+        }
+
+        double min_g = 0.0;
+        double max_g = 0.0;
+        double g_span = 1.0;
+        if (!tel.g_total.empty()) {
+            const auto [min_g_it, max_g_it] = std::minmax_element(tel.g_total.begin(), tel.g_total.end());
+            min_g = *min_g_it;
+            max_g = *max_g_it;
+            g_span = std::max(1e-6, max_g - min_g);
+        }
+
         if (state.color_mode == TrackColorMode::Phase) {
             draw_swatch("Accel", state.palette.phase_accel);
             ImGui::SameLine(0.0f, 12.0f);
@@ -492,12 +740,41 @@ namespace {
             draw_swatch("Corner limit", state.palette.phase_corner);
             ImGui::SameLine(0.0f, 12.0f);
             draw_swatch("Top speed", state.palette.phase_top_speed);
-        } else if (state.color_mode == TrackColorMode::Speed) {
-            ImGui::TextColored(state.palette.muted_text, "Blue = min speed, amber = mid, red = max speed");
         } else if (state.color_mode == TrackColorMode::GTotal) {
-            ImGui::TextColored(state.palette.muted_text, "Blue = low |G|, amber = mid, red = peak |G|");
+            char left_buf[48], right_buf[48], mid_buf[48];
+            std::snprintf(left_buf, sizeof(left_buf), "%.2f G", min_g);
+            std::snprintf(right_buf, sizeof(right_buf), "%.2f G", max_g);
+            std::snprintf(mid_buf, sizeof(mid_buf), "(mid %.2f)", 0.5 * (min_g + max_g));
+            draw_inline_gradient_legend(
+                left_buf,
+                right_buf,
+                mid_buf,
+                state.palette.muted_text,
+                state.palette.dark_plots,
+                [&](double t) { return apex::heat_color(t, state.palette.dark_plots); }
+            );
+        } else if (state.comparison.valid()) {
+            const double max_abs = state.comparison.max_abs_delta_s;
+            const double color_span = std::max(1e-6, max_abs);
+            char left_buf[48], right_buf[48];
+            std::snprintf(left_buf, sizeof(left_buf), "faster -%.3f s", max_abs);
+            std::snprintf(right_buf, sizeof(right_buf), "+%.3f s slower", max_abs);
+            draw_inline_gradient_legend(
+                left_buf,
+                right_buf,
+                "(0.000 s mid)",
+                state.palette.muted_text,
+                state.palette.dark_plots,
+                [&](double t) {
+                    const double dt = (2.0 * t - 1.0) * max_abs;
+                    return apex::delta_color(dt, color_span, state.palette.dark_plots);
+                }
+            );
         } else {
-            ImGui::TextColored(state.palette.muted_text, "Green = candidate faster, red = candidate slower");
+            ImGui::TextColored(
+                state.palette.muted_text,
+                "No reference run selected for Delta t (showing Phase)"
+            );
         }
 
         if (state.reset_track_limits && tel.size() >= 2) {
@@ -512,10 +789,6 @@ namespace {
 
         if (ImPlot::BeginPlot("##track_plot", ImVec2(-1.0f, -1.0f), ImPlotFlags_Equal | ImPlotFlags_NoLegend)) {
             ImPlot::SetupAxes("X [m]", "Y [m]");
-            const auto [min_v_it, max_v_it] = std::minmax_element(tel.v_kph.begin(), tel.v_kph.end());
-            const auto [min_g_it, max_g_it] = std::minmax_element(tel.g_total.begin(), tel.g_total.end());
-            const double v_span = std::max(1e-6, *max_v_it - *min_v_it);
-            const double g_span = std::max(1e-6, *max_g_it - *min_g_it);
 
             ImPlot::PushPlotClipRect();
             ImDrawList* dl = ImPlot::GetPlotDrawList();
@@ -529,9 +802,9 @@ namespace {
             for (std::size_t i = 0; i + 1 < tel.size(); ++i) {
                 ImVec4 col = phase_color(tel.phase[i], state.palette);
                 if (state.color_mode == TrackColorMode::Speed) {
-                    col = apex::heat_color((tel.v_kph[i] - *min_v_it) / v_span, state.palette.dark_plots);
+                    col = apex::heat_color((tel.v_kph[i] - min_v) / v_span, state.palette.dark_plots);
                 } else if (state.color_mode == TrackColorMode::GTotal) {
-                    col = apex::heat_color((tel.g_total[i] - *min_g_it) / g_span, state.palette.dark_plots);
+                    col = apex::heat_color((tel.g_total[i] - min_g) / g_span, state.palette.dark_plots);
                 } else if (state.color_mode == TrackColorMode::DeltaT && state.comparison.valid()) {
                     const double dt = apex::interpolate_at_distance(
                         state.comparison.s_m, state.comparison.delta_t_s, tel.s_m[i]
@@ -868,6 +1141,199 @@ namespace {
 
         ImGui::End();
     }
+
+    void render_solver_window(AppState& state) {
+        const auto& txt = apex::ui_text();
+        if (!ImGui::Begin(txt.win_solver)) {
+            ImGui::End();
+            return;
+        }
+
+        const std::filesystem::path repo_dir(APEXBENCH_REPO_DIR);
+
+        ImGui::SeparatorText("Input files");
+        ImGui::TextColored(state.palette.muted_text, "Vehicle JSON");
+        const std::string veh_preview = state.selected_vehicle_path.empty()
+        ? "Select vehicle..."
+        : apex::path_to_utf8(state.selected_vehicle_path.filename());
+
+        ImGui::SetNextItemWidth(-90.0f);
+        if (ImGui::BeginCombo("##solver_veh", veh_preview.c_str())) {
+            for (const auto& p : state.vehicle_files) {
+                const std::string name = apex::path_to_utf8(p.filename());
+                const bool selected = (p == state.selected_vehicle_path);
+                if (ImGui::Selectable(name.c_str(), selected)) {
+                    state.selected_vehicle_path = p;
+                }
+            }
+            ImGui::EndCombo();
+        }
+
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...##veh", ImVec2(-1.0f, 0.0f))) {
+            const auto p = apex::open_json_dialog(
+                "Open vehicle JSON",
+                repo_dir / "engine" / "data" / "vehicles"
+            );
+            if (p) state.selected_vehicle_path = *p;
+        }
+
+        ImGui::Spacing();
+        ImGui::TextColored(state.palette.muted_text, "Track JSON");
+        const std::string trk_preview = state.selected_track_path.empty()
+        ? "Select track..."
+        : apex::path_to_utf8(state.selected_track_path.filename());
+
+        ImGui::SetNextItemWidth(-90.0f);
+        if (ImGui::BeginCombo("##solver_trk", trk_preview.c_str())) {
+            for (const auto& p : state.track_files) {
+                const std::string name = apex::path_to_utf8(p.filename());
+                const bool selected = (p == state.selected_track_path);
+                if (ImGui::Selectable(name.c_str(), selected)) {
+                    state.selected_track_path = p;
+                }
+            }
+            ImGui::EndCombo();
+        }
+
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...##trk", ImVec2(-1.0f, 0.0f))) {
+            const auto p = apex::open_json_dialog(
+                "Open track JSON",
+                repo_dir / "engine" / "data" / "tracks"
+            );
+            if (p) state.selected_track_path = *p;
+        }
+
+        if (ImGui::Button("Rescan data folders")) {
+            refresh_asset_lists(state);
+        }
+
+        ImGui::Spacing();
+        ImGui::SeparatorText("Model settings");
+        static constexpr const char* kModels[] = { "Point mass (3-pass)", "Load transfer (3-pass)" };
+        ImGui::TextColored(state.palette.muted_text, "Solver model");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::Combo("##solver_model", &state.solver_model_idx, kModels, 2);
+
+        ImGui::Spacing();
+        ImGui::TextColored(state.palette.muted_text, "Target step ds [m]");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputDouble("##solver_ds", &state.target_ds_m, 0.25, 1.0, "%.2f")) {
+            state.target_ds_m = std::clamp(state.target_ds_m, 0.05, 20.0);
+        }
+
+        ImGui::Checkbox("Append as new run", &state.append_live_run);
+
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button, state.palette.phase_corner);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        if (ImGui::Button("Run Simulation (F6)", ImVec2(-1.0f, 32.0f))) {
+            run_solver_from_ui(state);
+        }
+        ImGui::PopStyleColor(2);
+
+        if (!state.solver_status.empty()) {
+            ImGui::Spacing();
+            ImGui::TextColored(
+                state.solver_status_is_error ? state.palette.loss_text : state.palette.gain_text,
+                "%s",
+                state.solver_status.c_str()
+            );
+        }
+
+        if (state.last_artifact.valid) {
+            const auto& art = state.last_artifact;
+            const auto& sim = art.result.summary;
+            ImGui::Spacing();
+            ImGui::SeparatorText("Last live run");
+            if (ImGui::BeginTable("live_tbl", 2, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+                auto row = [&](const char* label, const char* fmt, auto... args) {
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::TextColored(state.palette.muted_text, "%s", label);
+                    ImGui::TableSetColumnIndex(1);
+                    mono_text(state.mono_font, fmt, args...);
+                };
+                row("Vehicle", "%s", art.vehicle.name.c_str());
+                row("Track", "%s", art.track.name.c_str());
+                row("Length / nodes", "%.2f m / %zu", art.geometry.total_length_m, art.geometry.points.size());
+                if (art.track.closed_loop) {
+                    row("Closure error", "%.3e m", art.geometry.closure_error_m);
+                }
+                row("Lap time", "%.3f s", sim.lap_time_s);
+                row("Solve time", "%.1f ms", art.elapsed_ms);
+                row("Wheel lift", "%zu", sim.wheel_lift_events);
+                row("Aero non-conv", "%zu", sim.aero_non_converged_events);
+                if (art.vehicle.tire_model == apexbench::TireModelType::PacejkaCombined) {
+                    row("Tire saturated", "%zu", sim.tire_saturated_events);
+                }
+                ImGui::EndTable();
+            }
+
+            ImGui::Spacing();
+            ImGui::SeparatorText("Export live run");
+            if (ImGui::Button("Save Telemetry CSV...", ImVec2(-1.0f, 0.0f))) {
+                save_live_telemetry_dialog(state);
+            }
+            if (ImGui::Button("Save Summary JSON...", ImVec2(-1.0f, 0.0f))) {
+                const auto out_path = apex::save_json_dialog(
+                    "Save summary JSON",
+                    state.output_dir,
+                    "summary_live.json"
+                );
+                if (out_path) {
+                    try {
+                        apexbench::write_summary_json(*out_path, art.vehicle, art.track, art.geometry, art.result, art.target_ds_m);
+                        state.solver_status = "Saved summary: " + apex::path_to_utf8(out_path->filename());
+                        state.solver_status_is_error = false;
+                    } catch (const std::exception& ex) {
+                        state.solver_status = std::string("Save failed: ") + ex.what();
+                        state.solver_status_is_error = true;
+                    }
+                }
+            }
+            if (ImGui::Button("Save Track CSV...", ImVec2(-1.0f, 0.0f))) {
+                const auto out_path = apex::save_csv_dialog(
+                    "Save discretized track CSV",
+                    state.output_dir,
+                    "track_live.csv"
+                );
+                if (out_path) {
+                    try {
+                        apexbench::write_track_csv(*out_path, art.geometry);
+                        state.solver_status = "Saved track: " + apex::path_to_utf8(out_path->filename());
+                        state.solver_status_is_error = false;
+                    } catch (const std::exception& ex) {
+                        state.solver_status = std::string("Save failed: ") + ex.what();
+                        state.solver_status_is_error = true;
+                    }
+                }
+            }
+
+            if (art.vehicle.tire_model == apexbench::TireModelType::PacejkaCombined) {
+                if (ImGui::Button("Save Tire Curves CSV...", ImVec2(-1.0f, 0.0f))) {
+                    const auto out_path = apex::save_csv_dialog(
+                        "Save Pacejka tire curves CSV",
+                        state.output_dir,
+                        "tire_curves_live.csv"
+                    );
+                    if (out_path) {
+                        try {
+                            apexbench::export_tire_curves_csv(*out_path, art.vehicle);
+                            state.solver_status = "Saved curves: " + apex::path_to_utf8(out_path->filename());
+                            state.solver_status_is_error = false;
+                        } catch (const std::exception& ex) {
+                            state.solver_status = std::string("Save failed: ") + ex.what();
+                            state.solver_status_is_error = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        ImGui::End();
+    }
 }
 
 int main(int, char**) {
@@ -933,6 +1399,14 @@ int main(int, char**) {
 
         if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
             reload_session(state);
+            refresh_asset_lists(state);
+        }
+
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+          refresh_asset_lists(state);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
+            run_solver_from_ui(state);
         }
 
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -961,6 +1435,7 @@ int main(int, char**) {
         ImGui::End();
 
         render_session_window(state);
+        render_solver_window(state);
         render_track_window(state);
         render_gg_window(state);
         render_channels_window(state);
