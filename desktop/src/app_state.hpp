@@ -61,5 +61,18 @@ namespace apex {
         apexbench::VehicleConfig editor_vehicle{};
         std::string editor_status;
         bool editor_status_is_error = false;
+        bool track_editor_loaded = false;
+        bool track_editor_dirty = false;
+        std::filesystem::path editor_track_path;
+        apexbench::TrackConfig editor_track{};
+        double track_preview_ds_m = 1.0;
+        double track_add_length_m = 50.0;
+        double track_add_radius_m = 15.0;
+        double track_add_angle_deg = 90.0;
+        double track_add_grip_scale = 1.0;
+        int track_add_type_idx = 0;       // 0 = Straight, 1 = Left, 2 = Right
+        int track_preview_color_idx = 0;  // 0 = Type, 1 = Grip
+        std::string track_editor_status;
+        bool track_editor_status_is_error = false;
     };
 }

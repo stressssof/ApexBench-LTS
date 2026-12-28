@@ -14,5 +14,6 @@ namespace apex {
     void render_channels_window(AppState& state);
     void render_tire_curves_window(AppState& state);
     void render_vehicle_editor_window(AppState& state);
+    void render_track_editor_window(AppState& state);
 }
 
