@@ -1,4 +1,5 @@
 #include "apexbench/io.hpp"
+#include "apexbench/drivetrain.hpp"
 #include "apexbench/tire_model.hpp"
 
 #include <algorithm>
@@ -178,18 +179,83 @@ namespace apexbench {
             if (raw == "pacejka_combined") {
                 return TireModelType::PacejkaCombined;
             }
-            throw std::runtime_error(
-                context + ": model de neumatico invalido '" + raw +
-                "' (usa linear_load_sensitive o pacejka_combined)"
-            );
+            if (raw == "simple_g") {
+                return TireModelType::SimpleG;
+            }
+            throw std::runtime_error(context + ": model de neumatico invalido '" + raw +  "' (usa linear_load_sensitive, pacejka_combined o simple_g)");
         }
 
-         std::string tire_model_to_string(TireModelType model) {
+        std::string tire_model_to_string(TireModelType model) {
             if (model == TireModelType::PacejkaCombined) {
                 return "pacejka_combined";
             }
+            if (model == TireModelType::SimpleG) {
+                return "simple_g";
+            }
             return "linear_load_sensitive";
         }
+
+        PowertrainMode parse_powertrain_mode(const std::string& raw, const std::string& context) {
+            if (raw == "constant_power") {
+                return PowertrainMode::ConstantPower;
+            }
+            if (raw == "torque_curve") {
+                return PowertrainMode::TorqueCurve;
+            }
+            throw std::runtime_error(context + ": powertrain.mode invalido '" + raw + "' (usa constant_power o torque_curve)");
+        }
+
+        std::string powertrain_mode_to_string(PowertrainMode mode) {
+            return (mode == PowertrainMode::TorqueCurve) ? "torque_curve" : "constant_power";
+        }
+
+        DiffType parse_diff_type(const std::string& raw, const std::string& context) {
+            if (raw == "locked") {
+                return DiffType::Locked;
+            }
+            if (raw == "open") {
+                return DiffType::Open;
+            }
+            if (raw == "lsd") {
+                return DiffType::Lsd;
+            }
+            throw std::runtime_error(context + ": differential.type invalido '" + raw + "' (usa locked, open o lsd)");
+        }
+
+        std::string diff_type_to_string(DiffType diff) {
+            if (diff == DiffType::Open) {
+                return "open";
+            }
+            if (diff == DiffType::Lsd) {
+                return "lsd";
+            }
+            return "locked";
+        }
+
+        EnergyMode parse_energy_mode(const std::string& raw, const std::string& context) {
+            if (raw == "mechanical") {
+                return EnergyMode::Mechanical;
+            }
+            if (raw == "electric") {
+                return EnergyMode::Electric;
+            }
+            if (raw == "fuel") {
+                return EnergyMode::Fuel;
+            }
+            throw std::runtime_error(context + ": energy.mode invalido '" + raw + "' (usa mechanical, electric o fuel)");
+        }
+
+        std::string energy_mode_to_string(EnergyMode mode) {
+            if (mode == EnergyMode::Electric) {
+                return "electric";
+            }
+            if (mode == EnergyMode::Fuel) {
+                return "fuel";
+            }
+            return "mechanical";
+        }
+
+
 
         void apply_pacejka_overrides(
             const Json& obj,
@@ -280,6 +346,7 @@ namespace apexbench {
             if (v.rolling_resistance_coeff < 0.0) {
                 throw std::runtime_error(context + ": rolling_resistance_coeff debe ser >= 0");
             }
+            validate_drivetrain_config(v, context);
         }
 
         void validate_track(const TrackConfig& t, const std::string& context) {
@@ -414,14 +481,233 @@ namespace apexbench {
         }
 
         const std::string pt_ctx = context + "[powertrain]";
-        v.max_power_W = require_double(powertrain, "max_power_W", pt_ctx);
+        v.powertrain_mode = parse_powertrain_mode(optional_string(powertrain, "mode", "constant_power", pt_ctx), pt_ctx);
         v.drivetrain_efficiency = require_double(powertrain, "drivetrain_efficiency", pt_ctx);
-        v.max_speed_mps = require_double(powertrain, "max_speed_mps", pt_ctx);
-        v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", pt_ctx);
+        v.rolling_resistance_coeff = require_double(powertrain, "rolling_resistance_coeff", pt_ctx);v.wheel_radius_m = optional_double(powertrain, "wheel_radius_m", 0.0, pt_ctx);
+        v.idle_rpm = optional_double(powertrain, "idle_rpm", 0.0, pt_ctx);
         v.drive_layout = parse_drive_layout(optional_string(powertrain, "drive_layout", "rwd", pt_ctx), pt_ctx);
+
+        v.final_drive = optional_double(powertrain, "final_drive", 1.0, pt_ctx);
+        v.wheel_radius_m = optional_double(powertrain, "wheel_radius_m", 0.0, pt_ctx);
+        v.idle_rpm = optional_double(powertrain, "idle_rpm", 0.0, pt_ctx);
+        v.max_rpm = optional_double(powertrain, "max_rpm", 0.0, pt_ctx);
+        v.shift_rpm = optional_double(powertrain, "shift_rpm", 0.0, pt_ctx);
+
+        if (powertrain.contains("torque_curve")) {
+            if (!powertrain.at("torque_curve").is_array()) {
+                throw std::runtime_error(pt_ctx + ": el campo 'torque_curve' debe ser un arreglo");
+            }
+            const Json& tc = powertrain.at("torque_curve");
+            v.torque_curve.reserve(tc.size());
+            for (std::size_t i = 0; i < tc.size(); ++i) {
+                const std::string item_ctx = pt_ctx + " [torque_curve[" + std::to_string(i) + "]]";
+                if (!tc.at(i).is_object()) {
+                    throw std::runtime_error(item_ctx + ": cada punto debe ser un objeto {rpm, torque_Nm}");
+                }
+                TorquePoint tp{};
+                tp.rpm = require_double(tc.at(i), "rpm", item_ctx);
+                tp.torque_Nm = require_double(tc.at(i), "torque_Nm", item_ctx);
+                v.torque_curve.push_back(tp);
+            }
+        }
+
+        if (powertrain.contains("gear_ratios")) {
+            if (!powertrain.at("gear_ratios").is_array()) {
+                throw std::runtime_error(pt_ctx + ": el campo 'gear_ratios' debe ser un arreglo");
+            }
+            const Json& gr = powertrain.at("gear_ratios");
+            v.gear_ratios.reserve(gr.size());
+            for (std::size_t i = 0; i < gr.size(); ++i) {
+                if (!gr.at(i).is_number()) {
+                    throw std::runtime_error(pt_ctx + ": gear_ratios[" + std::to_string(i) + "] debe ser numerico");
+                }
+                const double val = gr.at(i).get<double>();
+                if (!std::isfinite(val)) {
+                    throw std::runtime_error(pt_ctx + ": gear_ratios[" + std::to_string(i) + "] no es finito");
+                }
+                v.gear_ratios.push_back(val);
+            }
+        }
+
+        if (powertrain.contains("differential")) {
+            if (!powertrain.at("differential").is_object()) {
+                throw std::runtime_error(pt_ctx + ": el campo 'differential' debe ser un objeto");
+            }
+            const Json& diff = powertrain.at("differential");
+            const std::string d_ctx = pt_ctx + " [differential]";
+            v.diff_type = parse_diff_type(optional_string(diff, "type", "locked", d_ctx), d_ctx);
+            v.diff_torque_bias_ratio = optional_double(diff, "torque_bias_ratio", 2.5, d_ctx);
+            v.diff_preload_Nm = optional_double(diff, "preload_Nm", 0.0, d_ctx);
+        }
+
+        if (powertrain.contains("energy")) {
+            if (!powertrain.at("energy").is_object()) {
+                throw std::runtime_error(pt_ctx + ": el campo 'energy' debe ser un objeto");
+            }
+            const Json& en = powertrain.at("energy");
+            const std::string e_ctx = pt_ctx + " [energy]";
+            v.energy_mode = parse_energy_mode(optional_string(en, "mode", "mechanical", e_ctx), e_ctx);
+            v.motor_efficiency = optional_double(en, "motor_efficiency", 0.92, e_ctx);
+            v.bsfc_g_per_kWh = optional_double(en, "bsfc_g_per_kWh", 280.0, e_ctx);
+            v.fuel_density_kg_per_L = optional_double(en, "fuel_density_kg_per_L", 0.745, e_ctx);
+        }
+
+        if (v.powertrain_mode == PowertrainMode::ConstantPower) {
+            v.max_power_W = require_double(powertrain, "max_power_W", pt_ctx);
+            v.max_speed_mps = require_double(powertrain, "max_speed_mps", pt_ctx);
+        } else {
+            validate_drivetrain_config(v, context);
+            const DrivetrainModel dt = build_drivetrain_model(v);
+            v.max_power_W = optional_double(powertrain, "max_power_W", dt.peak_power_W, pt_ctx);
+            v.max_speed_mps = optional_double(powertrain, "max_speed_mps", dt.redline_speed_mps, pt_ctx);
+            if (v.max_power_W <= 0.0) {
+                v.max_power_W = dt.peak_power_W;
+            }
+            if (v.max_speed_mps <= 0.0) {
+                v.max_speed_mps = dt.redline_speed_mps;
+            }
+        }
 
         validate_vehicle(v, context);
         return v;
+    }
+
+    void save_vehicle_json(
+        const std::filesystem::path& path,
+        const VehicleConfig& vehicle
+    ) {
+        validate_vehicle(vehicle, path.string());
+        ensure_parent_dir(path);
+
+        auto pacejka_to_json = [](const PacejkaAxleConfig& a) {
+            return OrderedJson{
+                {"mu_lat", a.mu_lat},
+                {"mu_long_accel", a.mu_long_accel},
+                {"mu_long_brake", a.mu_long_brake},
+                {"load_sensitivity", a.load_sensitivity},
+                {"reference_load_N", a.reference_load_N},
+                {"B_lat", a.B_lat},
+                {"C_lat", a.C_lat},
+                {"E_lat", a.E_lat},
+                {"B_long", a.B_long},
+                {"C_long", a.C_long},
+                {"E_long", a.E_long}
+            };
+        };
+
+        OrderedJson aero = {
+            {"frontal_area_m2", vehicle.frontal_area_m2},
+            {"cl", vehicle.cl},
+            {"cd", vehicle.cd},
+            {"aero_balance_front", vehicle.aero_balance_front}
+        };
+        const bool has_aero_extra =vehicle.dcl_dh_front_1pm != 0.0 || vehicle.dcl_dh_rear_1pm != 0.0 || vehicle.dcl_dpitch_1pdeg != 0.0 || vehicle.dcd_dh_front_1pm != 0.0 ||
+            vehicle.dcd_dh_rear_1pm != 0.0 || vehicle.dcd_dpitch_1pdeg != 0.0 || vehicle.dbal_dh_front_1pm != 0.0 || vehicle.dbal_dh_rear_1pm != 0.0 || vehicle.dbal_dpitch_1pdeg != 0.0;
+
+        if (has_aero_extra) {
+            aero["dcl_dh_front_1pm"] = vehicle.dcl_dh_front_1pm;
+            aero["dcl_dh_rear_1pm"] = vehicle.dcl_dh_rear_1pm;
+            aero["dcl_dpitch_1pdeg"] = vehicle.dcl_dpitch_1pdeg;
+            aero["dcd_dh_front_1pm"] = vehicle.dcd_dh_front_1pm;
+            aero["dcd_dh_rear_1pm"] = vehicle.dcd_dh_rear_1pm;
+            aero["dcd_dpitch_1pdeg"] = vehicle.dcd_dpitch_1pdeg;
+            aero["dbal_dh_front_1pm"] = vehicle.dbal_dh_front_1pm;
+            aero["dbal_dh_rear_1pm"] = vehicle.dbal_dh_rear_1pm;
+            aero["dbal_dpitch_1pdeg"] = vehicle.dbal_dpitch_1pdeg;
+            aero["cl_min"] = vehicle.cl_min;
+            aero["cl_max"] = vehicle.cl_max;
+            aero["cd_min"] = vehicle.cd_min;
+            aero["cd_max"] = vehicle.cd_max;
+            aero["aero_balance_front_min"] = vehicle.aero_balance_front_min;
+            aero["aero_balance_front_max"] = vehicle.aero_balance_front_max;
+        }
+
+        OrderedJson tires = {
+            {"model", tire_model_to_string(vehicle.tire_model)},
+            {"mu_lat", vehicle.mu_lat},
+            {"mu_long_accel", vehicle.mu_long_accel},
+            {"mu_long_brake", vehicle.mu_long_brake},
+            {"load_sensitivity", vehicle.load_sensitivity}
+        };
+        if (vehicle.tire_model == TireModelType::PacejkaCombined) {
+            tires["pacejka"] = OrderedJson{
+                {"front", pacejka_to_json(vehicle.pacejka_front)},
+                {"rear", pacejka_to_json(vehicle.pacejka_rear)}
+            };
+        }
+
+        OrderedJson powertrain = {
+            {"mode", powertrain_mode_to_string(vehicle.powertrain_mode)},
+            {"max_power_W", vehicle.max_power_W},
+            {"drivetrain_efficiency", vehicle.drivetrain_efficiency},
+            {"max_speed_mps", vehicle.max_speed_mps},
+            {"rolling_resistance_coeff", vehicle.rolling_resistance_coeff},
+            {"drive_layout", drive_layout_to_string(vehicle.drive_layout)}
+        };
+        if (vehicle.powertrain_mode == PowertrainMode::TorqueCurve) {
+            OrderedJson tc = OrderedJson::array();
+            for (const TorquePoint& pt : vehicle.torque_curve) {
+                tc.push_back(OrderedJson{{"rpm", pt.rpm}, {"torque_Nm", pt.torque_Nm}});
+            }
+            powertrain["torque_curve"] = tc;
+            powertrain["gear_ratios"] = vehicle.gear_ratios;
+            powertrain["final_drive"] = vehicle.final_drive;
+            powertrain["wheel_radius_m"] = vehicle.wheel_radius_m;
+            powertrain["idle_rpm"] = vehicle.idle_rpm;
+            powertrain["max_rpm"] = vehicle.max_rpm;
+            powertrain["shift_rpm"] = vehicle.shift_rpm;
+        } else if (vehicle.wheel_radius_m > 0.0) {
+            powertrain["wheel_radius_m"] = vehicle.wheel_radius_m;
+        }
+
+        powertrain["differential"] = OrderedJson{
+            {"type", diff_type_to_string(vehicle.diff_type)},
+            {"torque_bias_ratio", vehicle.diff_torque_bias_ratio},
+            {"preload_Nm", vehicle.diff_preload_Nm}
+        };
+        powertrain["energy"] = OrderedJson{
+            {"mode", energy_mode_to_string(vehicle.energy_mode)},
+            {"motor_efficiency", vehicle.motor_efficiency},
+            {"bsfc_g_per_kWh", vehicle.bsfc_g_per_kWh},
+            {"fuel_density_kg_per_L", vehicle.fuel_density_kg_per_L}
+        };
+
+        OrderedJson root = {
+            {"schema_version", vehicle.schema_version.empty() ? "1.0" : vehicle.schema_version},
+            {"name", vehicle.name},
+            {"mass_kg", vehicle.mass_kg},
+            {"wheelbase_m", vehicle.wheelbase_m},
+            {"cg_height_m", vehicle.cg_height_m},
+            {"front_weight_dist", vehicle.front_weight_dist},
+            {"track_front_m", vehicle.track_front_m},
+            {"track_rear_m", vehicle.track_rear_m},
+            {"chassis", {
+                {"lltd_front", vehicle.lltd_front},
+                {"brake_bias_front", vehicle.brake_bias_front}
+            }}
+        };
+        if (vehicle.heave_stiffness_front_Npm > 0.0 || vehicle.heave_stiffness_rear_Npm > 0.0) {
+            root["suspension"] = OrderedJson{
+                {"ride_height_front_static_m", vehicle.ride_height_front_static_m},
+                {"ride_height_rear_static_m", vehicle.ride_height_rear_static_m},
+                {"min_ride_height_m", vehicle.min_ride_height_m},
+                {"heave_stiffness_front_Npm", vehicle.heave_stiffness_front_Npm},
+                {"heave_stiffness_rear_Npm", vehicle.heave_stiffness_rear_Npm}
+            };
+        }
+        root["aero"] = aero;
+        root["tires"] = tires;
+        root["powertrain"] = powertrain;
+
+        std::ofstream out(path);
+        if (!out.is_open()) {
+            throw std::runtime_error("No se pudo guardar el archivo de vehiculo: " + path.string());
+        }
+        out << root.dump(2) << '\n';
+        out.flush();
+        if (!out.good()) {
+            throw std::runtime_error("Error al escribir el archivo de vehiculo: " + path.string());
+        }
     }
 
     TrackConfig load_track_json(const std::filesystem::path& path) {
@@ -585,7 +871,7 @@ namespace apexbench {
             << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
             << "aero_iterations,aero_converged,alpha_front_deg,alpha_rear_deg,"
             << "kappa_front,kappa_rear,understeer_angle_deg,tire_saturated,"
-            << "throttle,brake,phase\n";
+            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -640,7 +926,11 @@ namespace apexbench {
                 << (s.tire_saturated ? 1 : 0) << ','
                 << s.throttle << ','
                 << s.brake << ','
-                << s.phase << '\n';
+                << s.phase << ','
+                << s.rpm << ','
+                << s.gear << ','
+                << s.power_kW << ','
+                << s.energy_kWh << '\n';
         }
 
         out.flush();
@@ -678,7 +968,10 @@ namespace apexbench {
                 {"mu_long_accel", vehicle.mu_long_accel},
                 {"mu_long_brake", vehicle.mu_long_brake},
                 {"load_sensitivity", vehicle.load_sensitivity},
-                {"tire_model", tire_model_to_string(vehicle.tire_model)}
+                {"tire_model", tire_model_to_string(vehicle.tire_model)},
+                {"powertrain_mode", powertrain_mode_to_string(vehicle.powertrain_mode)},
+                {"diff_type", diff_type_to_string(vehicle.diff_type)},
+                {"energy_mode", energy_mode_to_string(vehicle.energy_mode)}
             }},
             {"track", {
                 {"name", track.name},
@@ -721,7 +1014,11 @@ namespace apexbench {
                 {"corner_limit_fraction", sim.corner_limit_fraction},
                 {"understeer_limit_fraction", sim.understeer_limit_fraction},
                 {"oversteer_limit_fraction", sim.oversteer_limit_fraction},
-                {"top_speed_fraction", sim.top_speed_fraction}
+                {"top_speed_fraction", sim.top_speed_fraction},
+                {"total_energy_kWh", sim.total_energy_kWh},
+                {"fuel_used_L", sim.fuel_used_L},
+                {"peak_rpm", sim.peak_rpm},
+                {"max_gear_used", sim.max_gear_used}
             }}
         };
 

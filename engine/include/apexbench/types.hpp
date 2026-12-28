@@ -31,9 +31,31 @@ namespace apexbench {
 
     enum class TireModelType {
         LinearLoadSensitive,
-        PacejkaCombined
+        PacejkaCombined,
+        SimpleG
     };
 
+    enum class PowertrainMode {
+        ConstantPower,
+        TorqueCurve
+    };
+
+    enum class DiffType {
+        Locked,
+        Open,
+        Lsd
+    };
+
+    enum class EnergyMode {
+        Mechanical,
+        Electric,
+        Fuel
+    };
+
+    struct TorquePoint {
+        double rpm = 0.0;
+        double torque_Nm = 0.0;
+    };
     struct PacejkaAxleConfig {
         double mu_lat = 0.0;
         double mu_long_accel = 0.0;
@@ -105,6 +127,24 @@ namespace apexbench {
         double rolling_resistance_coeff = 0.0;
 
         DriveLayout drive_layout = DriveLayout::Rwd;
+
+        PowertrainMode powertrain_mode = PowertrainMode::ConstantPower;
+        std::vector<TorquePoint> torque_curve{};
+        std::vector<double> gear_ratios{};
+        double final_drive = 1.0;
+        double wheel_radius_m = 0.0;
+        double idle_rpm = 0.0;
+        double max_rpm = 0.0;
+        double shift_rpm = 0.0;
+
+        DiffType diff_type = DiffType::Locked;
+        double diff_torque_bias_ratio = 2.5;
+        double diff_preload_Nm = 0.0;
+
+        EnergyMode energy_mode = EnergyMode::Mechanical;
+        double motor_efficiency = 0.92;
+        double bsfc_g_per_kWh = 280.0;
+        double fuel_density_kg_per_L = 0.745;
 
     };
 
@@ -241,6 +281,11 @@ namespace apexbench {
         double understeer_angle_deg = 0.0;
         bool tire_saturated = false;
 
+        double rpm = 0.0;
+        int gear = 0;
+        double power_kW = 0.0;
+        double energy_kWh = 0.0;
+
 
         double throttle = 0.0;
         double brake = 0.0;
@@ -277,7 +322,10 @@ namespace apexbench {
         double understeer_limit_fraction = 0.0;
         double oversteer_limit_fraction = 0.0;
         double top_speed_fraction = 0.0;
-
+        double total_energy_kWh = 0.0;
+        double fuel_used_L = 0.0;
+        double peak_rpm = 0.0;
+        int max_gear_used = 0;
     };
 
     struct SimulationResult {

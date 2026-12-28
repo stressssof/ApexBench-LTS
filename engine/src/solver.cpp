@@ -1,5 +1,6 @@
 #include "apexbench/solver.hpp"
 #include "apexbench/tire_model.hpp"
+#include "apexbench/drivetrain.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,17 @@ namespace apexbench {
             double max_mu_accel_bound = 0.0;
             double max_mu_brake_bound = 0.0;
 
+            DrivetrainModel drivetrain{};
+            double drivetrain_efficiency = 1.0;
+            double wheel_radius_m = 0.0;
+            DiffType diff_type = DiffType::Locked;
+            double diff_torque_bias_ratio = 2.5;
+            double diff_preload_Nm = 0.0;
+            EnergyMode energy_mode = EnergyMode::Mechanical;
+            double motor_efficiency = 0.92;
+            double bsfc_g_per_kWh = 280.0;
+            double fuel_density_kg_per_L = 0.745;
+
         };
 
         struct AxleUtilization{
@@ -152,9 +164,22 @@ namespace apexbench {
             p.mu_lat = v.mu_lat;
             p.mu_accel = v.mu_long_accel;
             p.mu_brake = v.mu_long_brake;
-            p.load_sesitivity = v.load_sensitivity;
+
+            p.load_sesitivity = (v.tire_model == TireModelType::SimpleG) ? 0.0 : v.load_sensitivity;
+            p.drivetrain = build_drivetrain_model(v);
+            p.drivetrain_efficiency = v.drivetrain_efficiency;
+            p.wheel_radius_m = v.wheel_radius_m;
+            p.diff_type = v.diff_type;
+            p.diff_torque_bias_ratio = v.diff_torque_bias_ratio;
+            p.diff_preload_Nm = v.diff_preload_Nm;
+            p.energy_mode = v.energy_mode;
+            p.motor_efficiency = v.motor_efficiency;
+            p.bsfc_g_per_kWh = v.bsfc_g_per_kWh;
+            p.fuel_density_kg_per_L = v.fuel_density_kg_per_L;
             p.wheel_power_W = v.max_power_W * v.drivetrain_efficiency;
-            p.max_speed_mps = v.max_speed_mps;
+            p.max_speed_mps = (v.powertrain_mode == PowertrainMode::TorqueCurve)
+                ? std::min(v.max_speed_mps, p.drivetrain.redline_speed_mps)
+                : v.max_speed_mps;
             p.drive_layout = v.drive_layout;
             p.tire_model = v.tire_model;
             p.max_mu_accel_bound = v.mu_long_accel;
@@ -173,6 +198,8 @@ namespace apexbench {
                     p.pacejka_rear.params.mu_long_brake
                 });
             }
+
+
             return p;
 
         };
@@ -194,14 +221,14 @@ namespace apexbench {
         };
 
         double engine_force_N(const PhysicsParams& p, double v) {
-            if (v <= kMinSpeedForPowerMps) {
+            if (p.drivetrain.mode != PowertrainMode::TorqueCurve && v <= kMinSpeedForPowerMps) {
                 return std::numeric_limits<double>::infinity();
             }
-            return p.wheel_power_W / v;
+            return evaluate_drivetrain(p.drivetrain, v).wheel_force_N;
         };
 
         double effective_mu(const PhysicsParams& p, double base_mu, double fz_N) {
-            if (p.load_sesitivity <= 0.0) {
+            if (p.tire_model == TireModelType::SimpleG || p.load_sesitivity <= 0.0) {
                 return base_mu;
             }
             const double scale = std::clamp(
@@ -474,39 +501,65 @@ namespace apexbench {
             );
         }
 
+        double apply_diff_cap_N(
+            const PhysicsParams& p,
+            double cap_left_N,
+            double cap_right_N
+        ) {
+            if (p.diff_type == DiffType::Locked) {
+                return cap_left_N + cap_right_N;
+            }
+            const double cap_min = std::min(cap_left_N, cap_right_N);
+            const double cap_max = std::max(cap_left_N, cap_right_N);
+            if (p.diff_type == DiffType::Open) {
+                return 2.0 * cap_min;
+            }
+            const double f_preload = (p.wheel_radius_m > 0.0)
+                ? (p.diff_preload_Nm / p.wheel_radius_m)
+                : 0.0;
+            const double high_side = std::min(cap_max, p.diff_torque_bias_ratio * cap_min + f_preload);
+            return cap_min + high_side;
+        };
+
+        double wheel_accel_cap_N(
+            const PhysicsParams& p,
+            const PacejkaAxleModel& p_model,
+            double fz_N,
+            double rho_y,
+            double grip_scale
+        ) {
+            if (rho_y >= 1.0 || fz_N <= 0.0) {
+                return 0.0;
+            }
+            if (p.tire_model == TireModelType::PacejkaCombined) {
+                return pacejka_axle_cap_from_rho_N(p_model, fz_N, 0.0, rho_y, grip_scale, true);
+            }
+            const double ellipse = std::sqrt(1.0 - rho_y * rho_y);
+            return grip_scale * effective_mu(p, p.mu_accel, fz_N) * fz_N * ellipse;
+        }
+
         double driven_tire_accel_cap_N(
             const PhysicsParams& p,
             const WheelLoads& wl,
             const AxleUtilization& rho,
             double grip_scale
-        ){
-            const bool is_pacejka = (p.tire_model == TireModelType::PacejkaCombined);
-            const double cap_front = is_pacejka
-                ? pacejka_axle_cap_from_rho_N(
-                    p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale, true
-                )
-                : axle_long_cap_N(
-                    p, p.mu_accel, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip_scale
-                );
+        ) {
+            const double cap_fl = wheel_accel_cap_N(p, p.pacejka_front, wl.fz_fl_N, rho.front, grip_scale);
+            const double cap_fr = wheel_accel_cap_N(p, p.pacejka_front, wl.fz_fr_N, rho.front, grip_scale);
+            const double cap_rl = wheel_accel_cap_N(p, p.pacejka_rear, wl.fz_rl_N, rho.rear, grip_scale);
+            const double cap_rr = wheel_accel_cap_N(p, p.pacejka_rear, wl.fz_rr_N, rho.rear, grip_scale);
 
-            const double cap_rear = is_pacejka
-                ? pacejka_axle_cap_from_rho_N(
-                    p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale, true
-                )
-                : axle_long_cap_N(
-                    p, p.mu_accel, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip_scale
-                );
+            const double cap_front = apply_diff_cap_N(p, cap_fl, cap_fr);
+            const double cap_rear = apply_diff_cap_N(p, cap_rl, cap_rr);
 
             if (p.drive_layout == DriveLayout::Rwd) {
                 return cap_rear;
             }
-
             if (p.drive_layout == DriveLayout::Fwd) {
                 return cap_front;
             }
-
             return cap_front + cap_rear;
-        };
+        }
 
         double bias_limited_brake_cap_N(
             const PhysicsParams& p,
@@ -1016,6 +1069,8 @@ namespace apexbench {
         double understeer_dist_m = 0.0;
         double oversteer_dist_m = 0.0;
         double top_speed_dist_m = 0.0;
+        double cumulative_energy_kWh = 0.0;
+        double cumulative_fuel_L = 0.0;
 
         SimulationSummary summary{};
         summary.solver_model = use_lt ? "load_transfer_3pass" : "point_mass_3pass";
@@ -1215,11 +1270,32 @@ namespace apexbench {
             }
 
             sample.throttle = throttle;
+            const DrivetrainEval dt_eval = evaluate_drivetrain(p.drivetrain, v);
+            sample.rpm = dt_eval.rpm;
+            sample.gear = dt_eval.gear;
+            sample.power_kW = (fx_tire_N > 0.0)
+                ? ((fx_tire_N * v) / p.drivetrain_efficiency) / 1000.0
+                : 0.0;
+            
+            if (has_interval && fx_tire_N > 0.0 && pt.ds_m > 0.0) {
+                const double shaft_kWh = ((fx_tire_N * pt.ds_m) / p.drivetrain_efficiency) / 3.6e6;
+                if (p.energy_mode == EnergyMode::Electric) {
+                    cumulative_energy_kWh += shaft_kWh / p.motor_efficiency;
+                } else if (p.energy_mode == EnergyMode::Fuel) {
+                    cumulative_energy_kWh += shaft_kWh;
+                    cumulative_fuel_L += (shaft_kWh * p.bsfc_g_per_kWh) / (1000.0 * p.fuel_density_kg_per_L);
+                } else {
+                    cumulative_energy_kWh += shaft_kWh;
+                }
+            }
+            sample.energy_kWh = cumulative_energy_kWh;
             sample.brake = brake;
             sample.phase = phase;
             result.samples[i] = sample;
 
             summary.max_speed_mps = std::max(summary.max_speed_mps, v);
+            summary.peak_rpm = std::max(summary.peak_rpm, sample.rpm);
+            summary.max_gear_used = std::max(summary.max_gear_used, sample.gear);
             summary.min_speed_mps = std::min(summary.min_speed_mps, v);
             summary.peak_lat_g = std::max(summary.peak_lat_g, std::abs(g_lat));
             if (g_long > 0.0) {
@@ -1293,6 +1369,8 @@ namespace apexbench {
             summary.top_speed_fraction = top_speed_dist_m / total_dist_m;
         }
 
+        summary.total_energy_kWh = cumulative_energy_kWh;
+        summary.fuel_used_L = cumulative_fuel_L;
         result.summary = summary;
         return result;
 

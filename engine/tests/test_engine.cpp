@@ -18,6 +18,7 @@
 #include "apexbench/solver.hpp"
 #include "apexbench/types.hpp"
 #include "apexbench/tire_model.hpp"
+#include "apexbench/drivetrain.hpp"
 
 
 namespace {
@@ -390,13 +391,13 @@ namespace {
 
         std::string header;
         std::getline(in, header);
-        expect_true(count_csv_fields(header) == 52, "Cabecera telemetry.csv debe tener 52 columnas");
+        expect_true(count_csv_fields(header) == 56, "Cabecera telemetry.csv debe tener 56 columnas");
 
         std::size_t data_rows = 0;
         std::string row;
         while (std::getline(in, row)) {
             if (!row.empty()) {
-                expect_true(count_csv_fields(row) == 52, "Cada fila CSV debe tener 52 columnas");
+                expect_true(count_csv_fields(row) == 56, "Cada fila CSV debe tener 56 columnas");
                 ++data_rows;
             }
         }
@@ -580,6 +581,65 @@ namespace {
         expect_throws([&]() { (void)apexbench::load_vehicle_json(tmp.path()); }, "B_long <= 0");
     }
 
+    void test_drivetrain_torque_curve_and_save_roundtrip() {
+        const apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_drivetrain.json"));
+        const apexbench::TrackConfig track = apexbench::load_track_json(source_file("data/tracks/oval_test.json"));
+        const apexbench::TrackGeometry geom = apexbench::discretize_track(track, 1.0);
+        const apexbench::SimulationResult res = apexbench::solve_lap(v, track, geom, apexbench::SolverModel::LoadTransfer);
+
+        expect_true(v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve, "mode torque_curve");
+        expect_true(res.summary.max_gear_used >= 3 && res.summary.max_gear_used <= 5, "rango de marchas");
+        expect_true(res.summary.peak_rpm > 6000.0 && res.summary.peak_rpm <= 12000.5, "rango RPM");
+        expect_true(res.summary.total_energy_kWh > 0.0, "energia > 0");
+        expect_true(res.summary.fuel_used_L > 0.0, "fuel_used_L > 0");
+
+        const auto tmp_path = std::filesystem::temp_directory_path() / "apexbench_roundtrip_veh.json";
+        apexbench::save_vehicle_json(tmp_path, v);
+        const apexbench::VehicleConfig v2 = apexbench::load_vehicle_json(tmp_path);
+        std::filesystem::remove(tmp_path);
+
+        expect_true(v2.powertrain_mode == v.powertrain_mode, "roundtrip powertrain_mode");
+        expect_true(v2.diff_type == v.diff_type, "roundtrip diff_type");
+        expect_true(v2.gear_ratios.size() == v.gear_ratios.size(), "roundtrip gear_ratios");
+        expect_true(v2.torque_curve.size() == v.torque_curve.size(), "roundtrip torque_curve");
+    }
+
+    void test_simple_g_keeps_downforce_without_load_sensitivity() {
+        apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_baseline.json"));
+        v.tire_model = apexbench::TireModelType::SimpleG;
+        v.load_sensitivity = 0.0005;  // debe ser ignorado en SimpleG
+
+        const apexbench::WheelLoads wl = apexbench::compute_wheel_loads(v, apexbench::load_track_json(source_file("data/tracks/oval_test.json")), 25.0, 0.0, 0.0);
+        expect_true(wl.downforce_N > 0.0, "SimpleG debe mantener downforce");
+
+        const apexbench::TrackConfig track = apexbench::load_track_json(source_file("data/tracks/oval_test.json"));
+        const apexbench::TrackGeometry geom = apexbench::discretize_track(track, 1.0);
+        const apexbench::SimulationResult r1 =
+        apexbench::solve_lap(v, track, geom, apexbench::SolverModel::LoadTransfer);
+
+        v.load_sensitivity = 0.0;
+        const apexbench::SimulationResult r2 = apexbench::solve_lap(v, track, geom, apexbench::SolverModel::LoadTransfer);
+        expect_near(r1.summary.lap_time_s, r2.summary.lap_time_s, 1e-12, "SimpleG ignora load_sensitivity");
+    }
+
+    void test_diff_ordering_open_lsd_locked() {
+        apexbench::VehicleConfig v = apexbench::load_vehicle_json(source_file("data/vehicles/fsae_drivetrain.json"));
+        const apexbench::TrackConfig track = apexbench::load_track_json(source_file("data/tracks/oval_test.json"));
+        const apexbench::TrackGeometry geom = apexbench::discretize_track(track, 1.0);
+
+        v.diff_type = apexbench::DiffType::Open;
+        const auto r_open = apexbench::solve_lap(v, track, geom, apexbench::SolverModel::LoadTransfer);
+
+        v.diff_type = apexbench::DiffType::Lsd;
+        const auto r_lsd = apexbench::solve_lap(v, track, geom, apexbench::SolverModel::LoadTransfer);
+
+        v.diff_type = apexbench::DiffType::Locked;
+        const auto r_locked = apexbench::solve_lap(v, track, geom, apexbench::SolverModel::LoadTransfer);
+
+        expect_true(r_locked.summary.lap_time_s <= r_lsd.summary.lap_time_s + 1e-6, "Locked <= LSD");
+        expect_true(r_lsd.summary.lap_time_s <= r_open.summary.lap_time_s + 1e-6, "LSD <= Open");
+    }
+
 
 }
 
@@ -601,7 +661,10 @@ int main() {
         {"pacejka_combined_slip_coupling", test_pacejka_combined_slip_coupling},
         {"pacejka_load_sensitivity_monotonic_mu", test_pacejka_load_sensitivity_monotonic_mu},
         {"regression_pacejka_vehicle", test_regression_pacejka_vehicle},
-        {"io_validation_rejects_bad_pacejka", test_io_validation_rejects_bad_pacejka}
+        {"io_validation_rejects_bad_pacejka", test_io_validation_rejects_bad_pacejka},
+        {"drivetrain_torque_curve_and_save_roundtrip", test_drivetrain_torque_curve_and_save_roundtrip},
+        {"simple_g_keeps_downforce_without_load_sensitivity", test_simple_g_keeps_downforce_without_load_sensitivity},
+        {"diff_ordering_open_lsd_locked", test_diff_ordering_open_lsd_locked}
 
     };
 
