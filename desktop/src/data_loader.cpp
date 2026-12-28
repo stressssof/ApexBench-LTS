@@ -193,6 +193,10 @@ namespace apex {
             const int c_ar = find_col(cols, {"alpha_rear_deg"});
             const int c_kr = find_col(cols, {"kappa_rear", "kappa"});
             const int c_phase = find_col(cols, {"phase"});
+            const int c_rpm = find_col(cols, {"rpm"});
+            const int c_gear = find_col(cols, {"gear"});
+            const int c_power = find_col(cols, {"power_kW"});
+            const int c_energy = find_col(cols, {"energy_kWh"});
 
             if (c_s < 0 || (c_vmps < 0 && c_vkph < 0)) {
                 err = "Missing required columns (s_m, v_mps/v_kph) in " + path.filename().string();
@@ -204,6 +208,7 @@ namespace apex {
             data.has_wheel_loads = (c_fz_fl >= 0 && c_fz_fr >= 0 && c_fz_rl >= 0 && c_fz_rr >= 0);
             data.has_aero = (c_df >= 0 || c_drag >= 0);
             data.has_pacejka = (c_af >= 0 || c_ar >= 0 || c_kr >= 0);
+            data.has_drivetrain = (c_rpm >= 0 || c_gear >= 0 || c_power >= 0 || c_energy >= 0);
 
             std::string line;
             while (std::getline(file, line)) {
@@ -241,6 +246,10 @@ namespace apex {
                 data.alpha_rear_deg.push_back(parse_double(row, c_ar));
                 data.kappa_rear.push_back(parse_double(row, c_kr));
                 data.phase.push_back(parse_string(row, c_phase, "corner_limit"));
+                data.rpm.push_back(parse_double(row, c_rpm));
+                data.gear.push_back(parse_double(row, c_gear));
+                data.power_kW.push_back(parse_double(row, c_power));
+                data.energy_kWh.push_back(parse_double(row, c_energy));
 
                 if (c_t >= 0) {
                     data.time_s.push_back(parse_double(row, c_t));
@@ -304,6 +313,10 @@ namespace apex {
             s.max_abs_alpha_rear_deg = json_num(sim, "max_abs_alpha_rear_deg");
             s.max_abs_kappa = json_num(sim, "max_abs_kappa");
             s.tire_saturated_events = json_int(sim, "tire_saturated_events");
+            s.total_energy_kWh = json_num(sim, "total_energy_kWh");
+            s.fuel_used_L = json_num(sim, "fuel_used_L");
+            s.peak_rpm = json_num(sim, "peak_rpm");
+            s.max_gear_used = json_int(sim, "max_gear_used");
 
             out = std::move(s);
             return true;

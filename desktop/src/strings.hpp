@@ -18,6 +18,7 @@ namespace apex {
         const char* menu_open_vehicle = "Open vehicle JSON...";
         const char* menu_open_track = "Open track JSON...";
         const char* menu_save_live_csv = "Save live telemetry CSV...";
+        const char* menu_save_vehicle = "Save vehicle JSON...";
 
         const char* menu_solver = "Solver";
         const char* menu_run_solver = "Run simulation";
@@ -29,6 +30,7 @@ namespace apex {
         const char* win_gg = "G-G Diagram";
         const char* win_channels = "Telemetry Channels";
         const char* win_tires = "Tire Curves";
+        const char* win_vehicle_editor = "Vehicle Editor";
 
         const char* lbl_candidate = "Candidate";
         const char* lbl_reference = "Reference";

@@ -10,6 +10,11 @@ namespace apexbench {
     TrackConfig load_track_json(const std::filesystem::path& path);
     TrackGeometry discretize_track(const TrackConfig& track, double target_ds_m);
 
+    void save_vehicle_json(
+        const std::filesystem::path& path,
+        const VehicleConfig& vehicle
+    );
+
     void write_track_csv(
         const std::filesystem::path& path,
         const TrackGeometry& geometry

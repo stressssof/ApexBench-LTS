@@ -15,6 +15,7 @@ function(apexbench_set_warnings target_name)
 endfunction()
 
 add_library(apexbench_core STATIC
+    src/drivetrain.cpp
     src/io.cpp
     src/solver.cpp
     src/tire_model.cpp

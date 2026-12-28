@@ -26,6 +26,10 @@ namespace apex {
         std::vector<double> alpha_rear_deg;
         std::vector<double> kappa_rear;
         std::vector<std::string> phase;
+        std::vector<double> rpm;
+        std::vector<double> gear;
+        std::vector<double> power_kW;
+        std::vector<double> energy_kWh;
 
         std::size_t column_count = 0;
         double total_length_m = 0.0;
@@ -33,6 +37,7 @@ namespace apex {
         bool has_aero = false;
         bool has_pacejka = false;
         bool has_wheel_loads = false;
+        bool has_drivetrain = false;
 
         std::size_t size() const { return s_m.size(); }
         bool empty() const { return s_m.empty(); }
@@ -58,6 +63,10 @@ namespace apex {
         double max_abs_alpha_rear_deg = 0.0;
         double max_abs_kappa = 0.0;
         int tire_saturated_events = 0;
+        double total_energy_kWh = 0.0;
+        double fuel_used_L = 0.0;
+        double peak_rpm = 0.0;
+        int max_gear_used = 0;
     };
 
     struct RunEntry {

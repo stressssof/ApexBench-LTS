@@ -134,6 +134,64 @@ namespace apex {
             }
         }
 
+        if (tel.has_drivetrain) {
+            const bool has_rpm = tel.rpm.size() == tel.size() && std::any_of(tel.rpm.begin(), tel.rpm.end(), [](double v) { return v > 0.0; });
+            const bool has_gear = tel.gear.size() == tel.size() && std::any_of(tel.gear.begin(), tel.gear.end(), [](double v) { return v > 0.0; });
+            const bool has_power = tel.power_kW.size() == tel.size();
+            const bool has_energy = tel.energy_kWh.size() == tel.size();
+
+            if (has_rpm) {
+                if (ImPlot::BeginPlot("Engine RPM##ch_rpm", ImVec2(-1.0f, 165.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "RPM");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::PlotLine(
+                        "RPM",
+                        tel.s_m.data(),
+                        tel.rpm.data(),
+                        static_cast<int>(tel.size()),
+                        line_spec(state.palette.trace_alpha_f, 1.8f)
+                    );
+                    ImPlot::DragLineX(6, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+
+            if (has_power) {
+                if (ImPlot::BeginPlot("Drive power##ch_power", ImVec2(-1.0f, 160.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Power [kW]");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::PlotLine(
+                        "Power",
+                        tel.s_m.data(),
+                        tel.power_kW.data(),
+                        static_cast<int>(tel.size()),
+                        line_spec(state.palette.trace_long, 1.8f)
+                    );
+                    ImPlot::DragLineX(8, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+
+            if (has_energy) {
+                if (ImPlot::BeginPlot("Cumulative energy##ch_energy", ImVec2(-1.0f, 155.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Energy [kWh]");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::PlotLine(
+                        "Energy",
+                        tel.s_m.data(),
+                        tel.energy_kWh.data(),
+                        static_cast<int>(tel.size()),
+                        line_spec(state.palette.trace_df, 1.9f)
+                    );
+                    ImPlot::DragLineX(9, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+        }
+
         ImGui::End();
     }
 

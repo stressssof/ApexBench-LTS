@@ -38,12 +38,12 @@ namespace {
         ImGui::DockBuilderSplitNode(top, ImGuiDir_Left, 0.60f, &top_left, &top_right);
 
         ImGui::DockBuilderDockWindow(txt.win_session, left);
+        ImGui::DockBuilderDockWindow(txt.win_solver, left);
         ImGui::DockBuilderDockWindow(txt.win_track, top_left);
         ImGui::DockBuilderDockWindow(txt.win_gg, top_right);
         ImGui::DockBuilderDockWindow(txt.win_channels, bottom);
         ImGui::DockBuilderDockWindow(txt.win_tires, bottom);
-        ImGui::DockBuilderDockWindow(txt.win_solver, left);
-        ImGui::DockBuilderDockWindow(txt.win_session, left);
+        ImGui::DockBuilderDockWindow(txt.win_vehicle_editor, bottom);
         ImGui::DockBuilderFinish(dockspace_id);
     }
 
@@ -115,9 +115,6 @@ int main(int, char**) {
             refresh_asset_lists(state);
         }
 
-        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
-          refresh_asset_lists(state);
-        }
         if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
             run_solver_from_ui(state);
         }
@@ -153,6 +150,7 @@ int main(int, char**) {
         render_gg_window(state);
         render_channels_window(state);
         render_tire_curves_window(state);
+        render_vehicle_editor_window(state);
 
         ImGui::Render();
         int display_w = 0;

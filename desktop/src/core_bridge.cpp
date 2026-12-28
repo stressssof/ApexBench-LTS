@@ -108,9 +108,14 @@ namespace apex {
                 tel.alpha_rear_deg.reserve(n);
                 tel.kappa_rear.reserve(n);
                 tel.phase.reserve(n);
+                tel.rpm.reserve(n);
+                tel.gear.reserve(n);
+                tel.power_kW.reserve(n);
+                tel.energy_kWh.reserve(n);
 
                 bool any_fz = false;
                 bool any_aero = false;
+                bool any_drivetrain = false;
                 for (const auto& smp : result.samples) {
                     tel.s_m.push_back(smp.s_m);
                     tel.time_s.push_back(smp.time_s);
@@ -131,6 +136,10 @@ namespace apex {
                     tel.alpha_rear_deg.push_back(smp.alpha_rear_deg);
                     tel.kappa_rear.push_back(smp.kappa_rear);
                     tel.phase.push_back(smp.phase);
+                    tel.rpm.push_back(smp.rpm);
+                    tel.gear.push_back(static_cast<double>(smp.gear));
+                    tel.power_kW.push_back(smp.power_kW);
+                    tel.energy_kWh.push_back(smp.energy_kWh);
 
                     if (std::abs(smp.fz_fl_N) > 0.0 || std::abs(smp.fz_fr_N) > 0.0 ||
                         std::abs(smp.fz_rl_N) > 0.0 || std::abs(smp.fz_rr_N) > 0.0) {
@@ -138,6 +147,9 @@ namespace apex {
                     }
                     if (std::abs(smp.downforce_N) > 0.0 || std::abs(smp.drag_N) > 0.0) {
                         any_aero = true;
+                    }
+                    if (std::abs(smp.rpm) > 0.0 || smp.gear != 0 || std::abs(smp.power_kW) > 0.0 || std::abs(smp.energy_kWh) > 0.0) {
+                        any_drivetrain = true;
                     }
                 }
 
@@ -147,6 +159,7 @@ namespace apex {
                 tel.has_wheel_loads = any_fz;
                 tel.has_aero = any_aero;
                 tel.has_pacejka = (vehicle.tire_model == apexbench::TireModelType::PacejkaCombined);
+                tel.has_drivetrain = any_drivetrain;
 
                 const auto& sim = result.summary;
                 RunSummary sum{};
@@ -169,6 +182,10 @@ namespace apex {
                 sum.max_abs_alpha_rear_deg = sim.max_abs_alpha_rear_deg;
                 sum.max_abs_kappa = sim.max_abs_kappa;
                 sum.tire_saturated_events = static_cast<int>(sim.tire_saturated_events);
+                sum.total_energy_kWh = sim.total_energy_kWh;
+                sum.fuel_used_L = sim.fuel_used_L;
+                sum.peak_rpm = sim.peak_rpm;
+                sum.max_gear_used = sim.max_gear_used;
 
                 RunEntry run{};
                 run.key = key;
@@ -193,7 +210,7 @@ namespace apex {
             } catch (const std::exception& ex) {
                 out_error = ex.what();
                 return false;
-        }
+            }
+        
     }
-
 }

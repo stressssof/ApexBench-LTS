@@ -111,6 +111,15 @@ namespace apex {
                     row("Max |kappa|", "%.3f", sum.max_abs_kappa);
                     row("Tire sat. nodes", "%d", sum.tire_saturated_events);
                 }
+                if (tel.has_drivetrain) {
+                    row("Energy used", "%.4f kWh", sum.total_energy_kWh);
+                    if (sum.fuel_used_L > 0.0) {
+                        row("Fuel used", "%.4f L", sum.fuel_used_L);
+                    }
+                    if (sum.peak_rpm > 0.0) {
+                        row("Peak RPM / Gear", "%.0f / G%d", sum.peak_rpm, sum.max_gear_used);
+                    }
+                }
             }
             ImGui::EndTable();
         }
@@ -146,6 +155,14 @@ namespace apex {
             if (tel.has_pacejka) {
                 row("alpha F / R", "%.2f / %.2f deg", tel.alpha_front_deg[cidx], tel.alpha_rear_deg[cidx]);
                 row("kappa rear", "%.3f", tel.kappa_rear[cidx]);
+            }
+            if (tel.has_drivetrain) {
+                if (cidx < tel.rpm.size() && tel.rpm[cidx] > 0.0) {
+                    row("RPM / Gear", "%.0f / G%.0f", tel.rpm[cidx], tel.gear[cidx]);
+                }
+                if (cidx < tel.power_kW.size() && cidx < tel.energy_kWh.size()) {
+                    row("Power / Energy", "%.1f kW / %.4f kWh", tel.power_kW[cidx], tel.energy_kWh[cidx]);
+                }
             }
             if (state.comparison.valid()) {
                 const double dt = apex::interpolate_at_distance(

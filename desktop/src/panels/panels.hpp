@@ -13,5 +13,6 @@ namespace apex {
     void render_gg_window(AppState& state);
     void render_channels_window(AppState& state);
     void render_tire_curves_window(AppState& state);
+    void render_vehicle_editor_window(AppState& state);
 }
 

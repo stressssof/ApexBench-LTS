@@ -7,6 +7,7 @@
 #include "imgui.h"
 
 #include "core_bridge.hpp"
+#include "apexbench/types.hpp"
 #include "data_loader.hpp"
 #include "theme.hpp"
 
@@ -54,5 +55,11 @@ namespace apex {
         LiveRunArtifact last_artifact{};
         std::string solver_status;
         bool solver_status_is_error = false;
+        bool vehicle_editor_loaded = false;
+        bool vehicle_editor_dirty = false;
+        std::filesystem::path editor_vehicle_path;
+        apexbench::VehicleConfig editor_vehicle{};
+        std::string editor_status;
+        bool editor_status_is_error = false;
     };
 }
