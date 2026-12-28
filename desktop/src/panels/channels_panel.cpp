@@ -157,6 +157,23 @@ namespace apex {
                 }
             }
 
+            if (has_gear) {
+                if (ImPlot::BeginPlot("Gear##ch_gear", ImVec2(-1.0f, 135.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Gear");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::PlotLine(
+                        "Gear",
+                        tel.s_m.data(),
+                        tel.gear.data(),
+                        static_cast<int>(tel.size()),
+                        line_spec(state.palette.trace_alpha_r, 1.9f)
+                    );
+                    ImPlot::DragLineX(7, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+
             if (has_power) {
                 if (ImPlot::BeginPlot("Drive power##ch_power", ImVec2(-1.0f, 160.0f))) {
                     ImPlot::SetupAxes("Distance [m]", "Power [kW]");

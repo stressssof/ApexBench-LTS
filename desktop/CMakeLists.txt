@@ -81,6 +81,7 @@ add_executable(apexbench_desktop
     src/panels/tire_curves_panel.cpp
     src/panels/tire_curves_panel.cpp
     src/panels/vehicle_editor_panel.cpp
+    src/panels/track_editor_panel.cpp
 )
 
 target_include_directories(apexbench_desktop
