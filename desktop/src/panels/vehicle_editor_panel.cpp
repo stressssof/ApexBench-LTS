@@ -16,6 +16,7 @@
 #include "apexbench/io.hpp"
 #include "app_actions.hpp"
 #include "file_dialog.hpp"
+#include "fixture_guard.hpp"
 #include "strings.hpp"
 #include "ui_helpers.hpp"
 
@@ -124,13 +125,27 @@ namespace apex {
 
         bool save_editor_vehicle(AppState& state, bool force_dialog) {
             std::filesystem::path target = state.editor_vehicle_path;
-            if (force_dialog || target.empty()) {
-                std::string default_name = target.empty() ? "custom_vehicle.json" : path_to_utf8(target.filename());
+            const bool current_is_protected = is_protected_vehicle_fixture(target);
+            if (force_dialog || target.empty() || current_is_protected) {
+                const std::string default_name = target.empty()
+                    ? "custom_vehicle.json"
+                    : (current_is_protected
+                        ? make_copy_filename(target, "custom_vehicle.json")
+                        : path_to_utf8(target.filename()));
                 const auto picked = save_json_dialog("Save vehicle JSON", default_vehicles_dir(), default_name);
                 if (!picked.has_value()) {
                     return false;
                 }
                 target = *picked;
+            }
+
+            if (is_protected_vehicle_fixture(target)) {
+                set_editor_status(
+                    state,
+                    "Protected fixture: cannot overwrite " + path_to_utf8(target.filename()) + ". Save under a different filename.",
+                    true
+                );
+                return false;
             }
 
             try {
@@ -212,24 +227,54 @@ namespace apex {
                 set_editor_status(state, "No vehicle selected in Solver panel.", true);
             }
         }
+
+        const bool is_protected = is_protected_vehicle_fixture(state.editor_vehicle_path);
         ImGui::SameLine();
+        ImGui::BeginDisabled(is_protected);
         if (ImGui::Button("Save")) {
             save_editor_vehicle(state, false);
         }
+        if (is_protected && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Protected base fixture. Use \"Save As...\" to create a copy.");
+        }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Save As...")) {
             save_editor_vehicle(state, true);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Save & Run")) {
-            if (save_editor_vehicle(state, false)) {
+        if (ImGui::Button(is_protected ? "Save Copy & Run" : "Save & Run")) {
+            if (is_protected && !state.vehicle_editor_dirty) {
+                state.selected_vehicle_path = state.editor_vehicle_path;
+                run_solver_from_ui(state);
+            } else if (save_editor_vehicle(state, is_protected)) {
                 run_solver_from_ui(state);
             }
+        }
+        if (is_protected && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(
+                state.vehicle_editor_dirty
+                    ? "Opens Save As before running so the base fixture stays untouched."
+                    : "Runs the solver with this fixture without rewriting the file."
+            );
         }
 
         const std::string file_label = state.editor_vehicle_path.empty()
             ? "(unsaved new vehicle)"
             : path_to_utf8(state.editor_vehicle_path.filename());
+        ImGui::SameLine(0.0f, 14.0f);
+        ImGui::TextColored(
+            state.vehicle_editor_dirty ? state.palette.loss_text : state.palette.muted_text,
+            "%s%s",
+            file_label.c_str(),
+            state.vehicle_editor_dirty ? " *" : ""
+        );
+        if (is_protected) {
+            ImGui::SameLine(0.0f, 8.0f);
+            ImGui::TextColored(state.palette.loss_text, "[FIXTURE]");
+        }
+    
+
         ImGui::SameLine(0.0f, 14.0f);
         ImGui::TextColored(state.vehicle_editor_dirty ? state.palette.loss_text : state.palette.muted_text, "%s%s", file_label.c_str(), state.vehicle_editor_dirty ? " *" : "");
 

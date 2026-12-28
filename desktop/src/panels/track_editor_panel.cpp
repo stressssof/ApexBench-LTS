@@ -18,6 +18,7 @@
 #include "apexbench/track_io.hpp"
 #include "app_actions.hpp"
 #include "file_dialog.hpp"
+#include "fixture_guard.hpp"
 #include "strings.hpp"
 #include "ui_helpers.hpp"
 
@@ -75,13 +76,27 @@ namespace apex {
 
         bool save_editor_track(AppState& state, bool force_dialog) {
             std::filesystem::path target = state.editor_track_path;
-            if (force_dialog || target.empty()) {
-                const std::string default_name = target.empty() ? "custom_track.json" : path_to_utf8(target.filename());
+            const bool current_is_protected = is_protected_track_fixture(target);
+            if (force_dialog || target.empty() || current_is_protected) {
+                const std::string default_name = target.empty()
+                    ? "custom_track.json"
+                    : (current_is_protected
+                        ? make_copy_filename(target, "custom_track.json")
+                        : path_to_utf8(target.filename()));
                 const auto picked = save_json_dialog("Save track JSON", default_tracks_dir(), default_name);
                 if (!picked.has_value()) {
                     return false;
                 }
                 target = *picked;
+            }
+
+            if (is_protected_track_fixture(target)) {
+                set_track_status(
+                    state,
+                    "Protected fixture: cannot overwrite " + path_to_utf8(target.filename()) + ". Save under a different filename.",
+                    true
+                );
+                return false;
             }
 
             try {
@@ -181,24 +196,54 @@ namespace apex {
             state.track_editor_dirty = true;
             set_track_status(state, "Created new oval template (unsaved).", false);
         }
+        
+        const bool is_protected = is_protected_track_fixture(state.editor_track_path);
         ImGui::SameLine();
+        ImGui::BeginDisabled(is_protected);
         if (ImGui::Button("Save")) {
             save_editor_track(state, false);
         }
+        if (is_protected && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Protected base fixture. Use \"Save As...\" to create a copy.");
+        }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Save As...")) {
             save_editor_track(state, true);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Save & Run")) {
-            if (save_editor_track(state, false)) {
+        if (ImGui::Button(is_protected ? "Save Copy & Run" : "Save & Run")) {
+            if (is_protected && !state.track_editor_dirty) {
+                state.selected_track_path = state.editor_track_path;
+                run_solver_from_ui(state);
+            } else if (save_editor_track(state, is_protected)) {
                 run_solver_from_ui(state);
             }
+        }
+        if (is_protected && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(
+                state.track_editor_dirty
+                    ? "Opens Save As before running so the base fixture stays untouched."
+                    : "Runs the solver with this fixture without rewriting the file."
+            );
         }
 
         const std::string file_label = state.editor_track_path.empty()
             ? "(unsaved new track)"
             : path_to_utf8(state.editor_track_path.filename());
+        ImGui::SameLine(0.0f, 14.0f);
+        ImGui::TextColored(
+            state.track_editor_dirty ? state.palette.loss_text : state.palette.muted_text,
+            "%s%s",
+            file_label.c_str(),
+            state.track_editor_dirty ? " *" : ""
+        );
+        if (is_protected) {
+            ImGui::SameLine(0.0f, 8.0f);
+            ImGui::TextColored(state.palette.loss_text, "[FIXTURE]");
+        }
+
+
         ImGui::SameLine(0.0f, 14.0f);
         ImGui::TextColored(
             state.track_editor_dirty ? state.palette.loss_text : state.palette.muted_text,
