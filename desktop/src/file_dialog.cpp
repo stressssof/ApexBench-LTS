@@ -133,6 +133,18 @@ namespace apex {
             return run_file_dialog(false, title, kJsonFilter, L"json", initial_dir, "");
         }
 
+        std::optional<std::filesystem::path> open_track_import_dialog(
+            const std::string& title,
+            const std::filesystem::path& initial_dir
+        ) {
+            static constexpr wchar_t kTrackImportFilter[] =
+                L"Track files (*.csv;*.gpx)\0*.csv;*.gpx\0"
+                L"CSV files (*.csv)\0*.csv\0"
+                L"GPX files (*.gpx)\0*.gpx\0"
+                L"All files (*.*)\0*.*\0";
+            return run_file_dialog(false, title, kTrackImportFilter, nullptr, initial_dir, "");
+        }
+
         std::optional<std::filesystem::path> save_csv_dialog(
             const std::string& title,
             const std::filesystem::path& initial_dir,
@@ -158,6 +170,13 @@ namespace apex {
         }
 
         std::optional<std::filesystem::path> open_json_dialog(
+            const std::string&,
+            const std::filesystem::path&
+        ) {
+            return std::nullopt;
+        }
+
+        std::optional<std::filesystem::path> open_track_import_dialog(
             const std::string&,
             const std::filesystem::path&
         ) {

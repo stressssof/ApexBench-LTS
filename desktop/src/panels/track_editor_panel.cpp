@@ -1,4 +1,5 @@
 #include "panels/panels.hpp"
+#include "panels/track_import_modal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +67,8 @@ namespace apex {
                 state.editor_track_path = path;
                 state.track_editor_loaded = true;
                 state.track_editor_dirty = false;
+                state.track_import.has_applied_overlay = false;
+                state.track_import.overlay_on_editor = false;
                 set_track_status(state, "Loaded " + path_to_utf8(path.filename()), false);
                 return true;
             } catch (const std::exception& ex) {
@@ -179,6 +182,11 @@ namespace apex {
             if (picked.has_value()) {
                 load_track_into_editor(state, *picked);
             }
+        }
+
+        ImGui::SameLine();
+        if (ImGui::Button("Import CSV / GPX...")) {
+            open_track_import_workflow(state);
         }
 
         ImGui::SameLine();
@@ -505,6 +513,10 @@ namespace apex {
                     static const char* kPreviewColors[] = {"By Segment Type", "By Grip Scale"};
                     ImGui::SetNextItemWidth(180.0f);
                     ImGui::Combo("Preview color", &state.track_preview_color_idx, kPreviewColors, 2);
+                    if (state.track_import.has_applied_overlay) {
+                        ImGui::SameLine(0.0f, 12.0f);
+                        ImGui::Checkbox("Show raw import", &state.track_import.overlay_on_editor);
+                    }
 
                     double min_x = 0.0;
                     double max_x = 0.0;
@@ -584,6 +596,7 @@ namespace apex {
                             const double gx[2] = {geom.end_x_m, 0.0};
                             const double gy[2] = {geom.end_y_m, 0.0};
                             ImPlot::PlotLine("Closure gap", gx, gy, 2, line_spec(state.palette.loss_text, 1.8f));
+                            draw_track_import_raw_overlay(state);
                             draw_cross_marker("End", "##end_v", geom.end_x_m, geom.end_y_m, marker_half, state.palette.loss_text);
                         }
 
@@ -621,6 +634,7 @@ namespace apex {
             state.track_editor_dirty = true;
         }
 
+        render_track_import_modal(state);
         ImGui::End();
     }
 }

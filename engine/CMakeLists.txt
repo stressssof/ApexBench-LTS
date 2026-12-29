@@ -17,6 +17,7 @@ endfunction()
 add_library(apexbench_core STATIC
     src/drivetrain.cpp
     src/io.cpp
+    src/io_import.cpp
     src/io_track.cpp
     src/solver.cpp
     src/tire_model.cpp
@@ -94,4 +95,26 @@ if(BUILD_TESTING)
         NAME apexbench_track_editor
         COMMAND apexbench_track_tests
     )
+
+    add_executable(apexbench_track_import_tests
+        tests/test_track_import.cpp
+    )
+
+    target_link_libraries(apexbench_track_import_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_track_import_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_track_import_tests)
+
+    add_test(
+        NAME apexbench_track_import
+        COMMAND apexbench_track_import_tests
+    )
+
 endif()

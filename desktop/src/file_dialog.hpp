@@ -12,6 +12,11 @@ namespace apex {
         const std::filesystem::path& initial_dir
     );
 
+    std::optional<std::filesystem::path> open_track_import_dialog(
+        const std::string& title,
+        const std::filesystem::path& initial_dir
+    );
+
     std::optional<std::filesystem::path> save_csv_dialog(
         const std::string& title,
         const std::filesystem::path& initial_dir,
