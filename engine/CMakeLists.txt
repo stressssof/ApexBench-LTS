@@ -21,6 +21,7 @@ add_library(apexbench_core STATIC
     src/io_track.cpp
     src/sector_analysis.cpp
     src/solver.cpp
+    src/sweep.cpp
     src/tire_model.cpp
 )
 
@@ -137,6 +138,27 @@ if(BUILD_TESTING)
     add_test(
         NAME apexbench_sector_analysis
         COMMAND apexbench_sector_tests
+    )
+
+    add_executable(apexbench_sweep_tests
+        tests/test_sweep.cpp
+    )
+
+    target_link_libraries(apexbench_sweep_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_sweep_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_sweep_tests)
+
+    add_test(
+        NAME apexbench_sweep
+        COMMAND apexbench_sweep_tests
     )
 
 endif()
