@@ -46,6 +46,7 @@ namespace {
         ImGui::DockBuilderDockWindow(txt.win_vehicle_editor, bottom);
         ImGui::DockBuilderDockWindow(txt.win_track_editor, bottom);
         ImGui::DockBuilderDockWindow(txt.win_sectors, bottom);
+        ImGui::DockBuilderDockWindow(txt.win_sweep, bottom);
         ImGui::DockBuilderFinish(dockspace_id);
     }
 
@@ -155,6 +156,7 @@ int main(int, char**) {
         render_vehicle_editor_window(state);
         render_track_editor_window(state);
         render_sector_analysis_window(state);
+        render_sweep_window(state);
 
         ImGui::Render();
         int display_w = 0;

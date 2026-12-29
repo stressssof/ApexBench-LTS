@@ -85,6 +85,8 @@ add_executable(apexbench_desktop
     src/panels/track_editor_panel.cpp
     src/panels/track_import_modal.cpp
     src/panels/sector_panel.cpp
+    src/panels/sector_panel.cpp
+    src/panels/sweep_panel.cpp
 )
 
 target_include_directories(apexbench_desktop

@@ -9,6 +9,7 @@
 #include "core_bridge.hpp"
 #include "apexbench/types.hpp"
 #include "apexbench/track_import.hpp"
+#include "apexbench/sweep.hpp"
 #include "data_loader.hpp"
 #include "theme.hpp"
 
@@ -42,6 +43,27 @@ namespace apex {
         int selected_sector_idx = -1;
         int chart_mode_idx = 0;  // 0 = Delta/Time per sector, 1 = Cumulative delta
         double length_tol_m = 1.5;
+        std::string status;
+        bool status_is_error = false;
+    };
+
+    struct SweepUiState {
+        bool use_editor_vehicle = false;
+        bool use_editor_track = false;
+        std::filesystem::path vehicle_path;
+        std::filesystem::path track_path;
+        int param_idx = 0;
+        int model_idx = 1;            // 0 = PointMass, 1 = LoadTransfer
+        int steps = 9;
+        double min_value = 0.35;
+        double max_value = 0.65;
+        double target_ds_m = 1.0;
+        int secondary_metric_idx = 0; // 0 = |gLat|, 1 = Max Speed, 2 = Brake G, 3 = Understeer %, 4 = Oversteer %
+        int selected_row_idx = -1;
+        bool range_initialized = false;
+        bool has_result = false;
+        apexbench::VehicleConfig base_vehicle{};
+        apexbench::Sweep1DResult result{};
         std::string status;
         bool status_is_error = false;
     };
@@ -102,5 +124,6 @@ namespace apex {
         bool track_editor_status_is_error = false;
         TrackImportUiState track_import{};
         SectorAnalysisUiState sector_ui{};
+        SweepUiState sweep_ui{};
     };
 }
