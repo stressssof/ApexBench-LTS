@@ -8,6 +8,7 @@
 
 #include "core_bridge.hpp"
 #include "apexbench/types.hpp"
+#include "apexbench/track_import.hpp"
 #include "data_loader.hpp"
 #include "theme.hpp"
 
@@ -18,6 +19,20 @@ namespace apex {
         Speed,
         GTotal,
         DeltaT
+    };
+
+    struct TrackImportUiState {
+        bool request_open = false;
+        bool modal_open = false;
+        bool has_preview = false;
+        bool has_error = false;
+        bool align_raw_overlay = true;
+        bool has_applied_overlay = false;
+        bool overlay_on_editor = false;
+        std::filesystem::path source_path;
+        apexbench::TrackImportResult preview{};
+        apexbench::TrackImportOptions options{};
+        std::string status;
     };
 
     struct AppState {
@@ -74,5 +89,6 @@ namespace apex {
         int track_preview_color_idx = 0;  // 0 = Type, 1 = Grip
         std::string track_editor_status;
         bool track_editor_status_is_error = false;
+        TrackImportUiState track_import{};
     };
 }
