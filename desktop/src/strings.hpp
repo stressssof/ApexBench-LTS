@@ -32,6 +32,7 @@ namespace apex {
         const char* win_tires = "Tire Curves";
         const char* win_vehicle_editor = "Vehicle Editor";
         const char* win_track_editor = "Track Editor";
+        const char* win_sectors = "Sector Analysis";
 
         const char* lbl_candidate = "Candidate";
         const char* lbl_reference = "Reference";

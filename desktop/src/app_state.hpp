@@ -35,6 +35,17 @@ namespace apex {
         std::string status;
     };
 
+    struct SectorAnalysisUiState {
+        bool auto_match_track = true;
+        bool use_editor_track = false;
+        std::filesystem::path selected_track_path;
+        int selected_sector_idx = -1;
+        int chart_mode_idx = 0;  // 0 = Delta/Time per sector, 1 = Cumulative delta
+        double length_tol_m = 1.5;
+        std::string status;
+        bool status_is_error = false;
+    };
+
     struct AppState {
         SessionData session;
         std::string output_dir;
@@ -90,5 +101,6 @@ namespace apex {
         std::string track_editor_status;
         bool track_editor_status_is_error = false;
         TrackImportUiState track_import{};
+        SectorAnalysisUiState sector_ui{};
     };
 }
