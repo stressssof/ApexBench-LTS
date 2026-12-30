@@ -66,6 +66,9 @@ namespace apexbench {
             if (!std::isfinite(seg.grip_scale) || seg.grip_scale <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": grip_scale debe ser finito y mayor que 0");
             }
+            if (!std::isfinite(seg.banking_deg) || std::abs(seg.banking_deg) > 45.0) {
+                throw std::runtime_error(seg_ctx + ": banking_deg debe ser finito y estar en [-45, 45] grados");
+            }
             if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > kZeroRadiusEps) {
                 throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
             }
@@ -87,13 +90,17 @@ namespace apexbench {
         OrderedJson segments_json = OrderedJson::array();
         for (const TrackSegment& seg : track.segments) {
             const double radius_out = (seg.type == SegmentType::Straight) ? 0.0 : seg.radius_m;
-            segments_json.push_back(OrderedJson{
+            OrderedJson seg_obj = {
                 {"name", seg.name},
                 {"type", segment_type_to_string(seg.type)},
                 {"length_m", seg.length_m},
                 {"radius_m", radius_out},
                 {"grip_scale", seg.grip_scale}
-            });
+            };
+            if (std::abs(seg.banking_deg) > 1e-12) {
+                seg_obj["banking_deg"] = seg.banking_deg;
+            }
+            segments_json.push_back(std::move(seg_obj));
         }
 
         OrderedJson root = {
@@ -120,7 +127,8 @@ namespace apexbench {
         SegmentType type,
         double radius_m,
         double angle_deg,
-        double grip_scale
+        double grip_scale,
+        double banking_deg
     ) {
         if (type == SegmentType::Straight) {
             throw std::runtime_error("make_arc_segment solo aplica a left_corner o right_corner");
@@ -134,6 +142,9 @@ namespace apexbench {
         if (!std::isfinite(grip_scale) || grip_scale <= 0.0) {
             throw std::runtime_error("grip_scale debe ser finito y mayor que 0");
         }
+        if (!std::isfinite(banking_deg) || std::abs(banking_deg) > 45.0) {
+            throw std::runtime_error("banking_deg debe ser finito y estar en [-45, 45] grados");
+        }
 
         TrackSegment seg{};
         seg.name = name;
@@ -141,6 +152,7 @@ namespace apexbench {
         seg.radius_m = radius_m;
         seg.length_m = radius_m * angle_deg * kDegToRad;
         seg.grip_scale = grip_scale;
+        seg.banking_deg = banking_deg;
         return seg;
     }
 

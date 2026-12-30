@@ -10,7 +10,9 @@ namespace apexbench {
         const TrackConfig& track,
         double speed_mps,
         double ax_mps2,
-        double ay_mps2
+        double ay_mps2,
+        double banking_rad = 0.0,
+        double abs_curvature = 0.0
 
     );
 

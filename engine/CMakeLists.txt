@@ -232,4 +232,25 @@ if(BUILD_TESTING)
         COMMAND apexbench_engine import --help
     )
 
+    add_executable(apexbench_banking_tests
+        tests/test_banking.cpp
+    )
+
+    target_link_libraries(apexbench_banking_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_banking_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_banking_tests)
+
+    add_test(
+        NAME apexbench_banking
+        COMMAND apexbench_banking_tests
+    )
+
 endif()

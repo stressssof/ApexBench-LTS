@@ -156,6 +156,7 @@ namespace apexbench {
         double length_m = 0.0;
         double radius_m = 0.0;
         double grip_scale = 1.0;
+        double banking_deg = 0.0;
     };
 
     struct TrackConfig {
@@ -183,6 +184,7 @@ namespace apexbench {
         double y_m = 0.0;
         double heading_rad = 0.0;
         double grip_scale = 1.0;
+        double banking_rad = 0.0;
 
     };
 
@@ -237,6 +239,7 @@ namespace apexbench {
         double heading_rad = 0.0;
         double curvature_1pm = 0.0;
         double grip_scale = 1.0;
+        double banking_deg = 0.0;
 
 
         double v_apex_mps = 0.0;

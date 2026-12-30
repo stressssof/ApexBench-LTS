@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <stdexcept>
 #include <string>
+#include <numbers>
 
 #include <nlohmann/json.hpp>
 
@@ -740,12 +741,16 @@ namespace apexbench {
             seg.length_m = require_double(item, "length_m", seg_ctx);
             seg.radius_m = require_double(item, "radius_m", seg_ctx);
             seg.grip_scale = require_double(item, "grip_scale", seg_ctx);
+            seg.banking_deg = optional_double(item, "banking_deg", 0.0, seg_ctx);
 
             if (seg.length_m <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": length_m debe ser mayor que 0");
             }
             if (seg.grip_scale <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": grip_scale debe ser mayor que 0");
+            }
+            if (std::abs(seg.banking_deg) > 45.0) {
+                throw std::runtime_error(seg_ctx + ": banking_deg debe estar en [-45, 45] grados");
             }
             if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > 1e-12) {
                 throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
@@ -798,6 +803,7 @@ namespace apexbench {
                 pt.y_m = y;
                 pt.heading_rad = heading;
                 pt.grip_scale = seg.grip_scale;
+                pt.banking_rad = seg.banking_deg * (std::numbers::pi / 180.0);
                 geom.points.push_back(pt);
 
                 if (std::abs(curvature) < 1e-12) {
@@ -832,7 +838,7 @@ namespace apexbench {
             throw std::runtime_error("No se pudo crear el archivo CSV: " + path.string());
         }
 
-        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale\n";
+        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale,banking_rad\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TrackPoint& pt : geometry.points) {
@@ -844,7 +850,8 @@ namespace apexbench {
                 << pt.x_m << ','
                 << pt.y_m << ','
                 << pt.heading_rad << ','
-                << pt.grip_scale << '\n';
+                << pt.grip_scale << ',' 
+                << pt.banking_rad <<'\n';
         }
 
         out.flush();
@@ -871,7 +878,7 @@ namespace apexbench {
             << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
             << "aero_iterations,aero_converged,alpha_front_deg,alpha_rear_deg,"
             << "kappa_front,kappa_rear,understeer_angle_deg,tire_saturated,"
-            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh\n";
+            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh,banking_deg\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -930,7 +937,8 @@ namespace apexbench {
                 << s.rpm << ','
                 << s.gear << ','
                 << s.power_kW << ','
-                << s.energy_kWh << '\n';
+                << s.energy_kWh << ',' 
+                << s.banking_deg <<'\n';
         }
 
         out.flush();
