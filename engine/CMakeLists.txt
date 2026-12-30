@@ -14,6 +14,8 @@ function(apexbench_set_warnings target_name)
     endif()
 endfunction()
 
+find_package(Threads REQUIRED)
+
 add_library(apexbench_core STATIC
     src/drivetrain.cpp
     src/io.cpp
@@ -22,7 +24,13 @@ add_library(apexbench_core STATIC
     src/sector_analysis.cpp
     src/solver.cpp
     src/sweep.cpp
+    src/sweep_2d.cpp
     src/tire_model.cpp
+)
+
+target_link_libraries(apexbench_core
+    PUBLIC
+        Threads::Threads
 )
 
 target_include_directories(apexbench_core
@@ -39,6 +47,7 @@ apexbench_set_warnings(apexbench_core)
 
 add_executable(apexbench_engine
     src/main.cpp
+    src/cli_subcommands.cpp
 )
 
 target_link_libraries(apexbench_engine
@@ -159,6 +168,68 @@ if(BUILD_TESTING)
     add_test(
         NAME apexbench_sweep
         COMMAND apexbench_sweep_tests
+    )
+
+    add_executable(apexbench_sweep_2d_tests
+        tests/test_sweep_2d.cpp
+    )
+
+    target_link_libraries(apexbench_sweep_2d_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_sweep_2d_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_sweep_2d_tests)
+
+    add_test(
+        NAME apexbench_sweep_2d
+        COMMAND apexbench_sweep_2d_tests
+    )
+
+    add_test(
+        NAME apexbench_cli_sweep_list
+        COMMAND apexbench_engine sweep --list-params
+    )
+
+    add_test(
+        NAME apexbench_cli_sweep_smoke
+        COMMAND apexbench_engine sweep
+            --vehicle "${CMAKE_CURRENT_SOURCE_DIR}/data/vehicles/fsae_baseline.json"
+            --track "${CMAKE_CURRENT_SOURCE_DIR}/data/tracks/oval_test.json"
+            --param lltd_front
+            --steps 3
+            --out "${CMAKE_CURRENT_BINARY_DIR}/cli_smoke/sweep1d.csv"
+    )
+
+    add_test(
+        NAME apexbench_cli_sweep2d_smoke
+        COMMAND apexbench_engine sweep2d
+            --vehicle "${CMAKE_CURRENT_SOURCE_DIR}/data/vehicles/fsae_baseline.json"
+            --track "${CMAKE_CURRENT_SOURCE_DIR}/data/tracks/oval_test.json"
+            --x-param lltd_front --x-steps 2
+            --y-param aero_balance_front --y-steps 2
+            --threads 2
+            --out "${CMAKE_CURRENT_BINARY_DIR}/cli_smoke/sweep2d.csv"
+    )
+
+    add_test(
+        NAME apexbench_cli_sector_smoke
+        COMMAND apexbench_engine sector
+            --vehicle "${CMAKE_CURRENT_SOURCE_DIR}/data/vehicles/fsae_baseline.json"
+            --track "${CMAKE_CURRENT_SOURCE_DIR}/data/tracks/oval_test.json"
+            --model load_transfer
+            --ref-model point_mass
+            --out "${CMAKE_CURRENT_BINARY_DIR}/cli_smoke/sector_cmp.csv"
+    )
+
+    add_test(
+        NAME apexbench_cli_import_help
+        COMMAND apexbench_engine import --help
     )
 
 endif()

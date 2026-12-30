@@ -6,11 +6,13 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include "apexbench/io.hpp"
 #include "apexbench/solver.hpp"
 #include "apexbench/tire_model.hpp"
 #include "apexbench/types.hpp"
+#include "cli_subcommands.hpp"
 
 namespace {
 
@@ -99,13 +101,36 @@ namespace {
             << "  --out-telemetry <ruta>  CSV de telemetria LTS (default: output/telemetry.csv)\n"
             << "  --out-json <ruta>       JSON de resumen (default: output/summary.json)\n"
             << "  --export-tire-curve <ruta>  CSV de curvas Pacejka (requiere pacejka_combined)\n"
-            << "  --help, -h              Muestra esta ayuda\n";
+            << "  --help, -h              Muestra esta ayuda\n"
+            << "\nSubcomandos:\n"
+            << "  sweep     Barrido parametrico 1D (--help para opciones)\n"
+            << "  sweep2d   Barrido 2D multihilo + Pareto (--help para opciones)\n"
+            << "  sector    Analisis y comparacion por sectores (--help para opciones)\n"
+            << "  import    Importar XY CSV / GPS CSV / GPX a JSON (--help para opciones)\n";
+
     }
 
 } 
 
 int main(int argc, char* argv[]) {
     try {
+
+        if (argc >= 2) {
+            const std::string_view cmd = argv[1];
+            if (cmd == "sweep") {
+                return apexbench::cli::run_sweep_cli(argc, argv);
+            }
+            if (cmd == "sweep2d") {
+                return apexbench::cli::run_sweep2d_cli(argc, argv);
+            }
+            if (cmd == "sector") {
+                return apexbench::cli::run_sector_cli(argc, argv);
+            }
+            if (cmd == "import") {
+                return apexbench::cli::run_import_cli(argc, argv);
+            }
+        }
+
         const CliOptions opts = parse_args(argc, argv);
         if (opts.show_help) {
             print_help();

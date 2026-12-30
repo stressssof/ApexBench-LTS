@@ -3,6 +3,10 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 #include "imgui.h"
 
@@ -10,8 +14,10 @@
 #include "apexbench/types.hpp"
 #include "apexbench/track_import.hpp"
 #include "apexbench/sweep.hpp"
+#include "apexbench/sweep_2d.hpp"
 #include "data_loader.hpp"
 #include "theme.hpp"
+
 
 namespace apex {
 
@@ -64,6 +70,55 @@ namespace apex {
         bool has_result = false;
         apexbench::VehicleConfig base_vehicle{};
         apexbench::Sweep1DResult result{};
+        std::string status;
+        bool status_is_error = false;
+    };
+
+    struct Sweep2DAsyncJob {
+        std::atomic<bool> cancel{false};
+        std::atomic<std::size_t> completed{0};
+        std::atomic<bool> finished{false};
+        std::size_t total = 0;
+
+        std::mutex mtx;
+        bool succeeded = false;
+        apexbench::Sweep2DResult result{};
+        std::string error{};
+
+        std::thread worker;
+
+        ~Sweep2DAsyncJob() {
+            cancel.store(true, std::memory_order_relaxed);
+            if (worker.joinable()) {
+                worker.join();
+            }
+        }
+    };
+
+    struct Sweep2DUiState {
+        int x_param_idx = 0;
+        int y_param_idx = 7;
+        double x_min = 0.35;
+        double x_max = 0.65;
+        int x_steps = 7;
+        double y_min = 0.30;
+        double y_max = 0.55;
+        int y_steps = 7;
+        int pareto_obj_idx = 0;
+        int threads = 0;
+        int heatmap_metric_idx = 0;
+        bool show_pareto_overlay = true;
+        bool show_cell_values = true;
+        bool pareto_only_table = false;
+        bool x_range_initialized = false;
+        bool y_range_initialized = false;
+        bool reset_plot_limits = true;
+        int selected_flat_idx = -1;
+        bool has_result = false;
+        apexbench::VehicleConfig base_vehicle{};
+        apexbench::VehicleConfig pending_base_vehicle{};
+        apexbench::Sweep2DResult result{};
+        std::unique_ptr<Sweep2DAsyncJob> active_job{};
         std::string status;
         bool status_is_error = false;
     };
@@ -125,5 +180,6 @@ namespace apex {
         TrackImportUiState track_import{};
         SectorAnalysisUiState sector_ui{};
         SweepUiState sweep_ui{};
+        Sweep2DUiState sweep2d_ui{};
     };
 }
