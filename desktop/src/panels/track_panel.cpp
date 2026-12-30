@@ -66,7 +66,20 @@ namespace apex {
                 state.palette.dark_plots,
                 [&](double t) { return apex::heat_color(t, state.palette.dark_plots); }
             );
-        } else if (state.comparison.valid()) {
+        } else if (state.color_mode == TrackColorMode::Speed) {
+            char left_buf[48], right_buf[48], mid_buf[48];
+            std::snprintf(left_buf, sizeof(left_buf), "%.1f km/h", min_v);
+            std::snprintf(right_buf, sizeof(right_buf), "%.1f km/h", max_v);
+            std::snprintf(mid_buf, sizeof(mid_buf), "(mid %.1f)", 0.5 * (min_v + max_v));
+            draw_inline_gradient_legend(
+                left_buf,
+                right_buf,
+                mid_buf,
+                state.palette.muted_text,
+                state.palette.dark_plots,
+                [&](double t) { return apex::heat_color(t, state.palette.dark_plots); }
+            );
+        } else if (state.color_mode == TrackColorMode::DeltaT && state.comparison.valid()) {
             const double max_abs = state.comparison.max_abs_delta_s;
             const double color_span = std::max(1e-6, max_abs);
             char left_buf[48], right_buf[48];
@@ -89,7 +102,7 @@ namespace apex {
                 "No reference run selected for Delta t (showing Phase)"
             );
         }
-
+        
         if (state.reset_track_limits && tel.size() >= 2) {
             const auto [min_x_it, max_x_it] = std::minmax_element(tel.x_m.begin(), tel.x_m.end());
             const auto [min_y_it, max_y_it] = std::minmax_element(tel.y_m.begin(), tel.y_m.end());
