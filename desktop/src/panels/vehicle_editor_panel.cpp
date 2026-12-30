@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -14,6 +16,8 @@
 
 #include "apexbench/drivetrain.hpp"
 #include "apexbench/io.hpp"
+#include "apexbench/solver.hpp"
+#include "apexbench/tire_model.hpp"
 #include "app_actions.hpp"
 #include "file_dialog.hpp"
 #include "fixture_guard.hpp"
@@ -21,12 +25,17 @@
 #include "ui_helpers.hpp"
 
 
+
+
 namespace apex {
 
     namespace {
 
         constexpr double kPreviewAirDensity = 1.225;
-        constexpr double kRpmToRadps = 3.14159265358979323846 / 30.0;
+        constexpr double kPi = 3.14159265358979323846;
+        constexpr double kRpmToRadps = kPi / 30.0;
+        constexpr double kDegToRad = kPi / 180.0;
+        constexpr double kRadToDeg = 180.0 / kPi;
 
         std::filesystem::path default_vehicles_dir() {
             const std::filesystem::path repo_dir(APEXBENCH_REPO_DIR);
@@ -36,6 +45,55 @@ namespace apex {
                 return p;
             }
             return repo_dir;
+        }
+
+        double static_corner_load_N(const apexbench::VehicleConfig& v, bool front) {
+            if (v.mass_kg <= 0.0) {
+                return 686.0;
+            }
+            const double dist = front ? v.front_weight_dist : (1.0 - v.front_weight_dist);
+            return std::max(100.0, 0.5 * v.mass_kg * apexbench::kGravityMps2 * std::clamp(dist, 0.1, 0.9));
+        }
+
+        void reset_pacejka_bce(apexbench::PacejkaAxleConfig& axle) {
+            axle.B_lat = 13.5;
+            axle.C_lat = 1.30;
+            axle.E_lat = -0.50;
+            axle.B_long = 11.0;
+            axle.C_long = 1.65;
+            axle.E_long = -0.20;
+        }
+
+        void copy_global_to_pacejka_axle(
+            apexbench::PacejkaAxleConfig& axle,
+            const apexbench::VehicleConfig& v,
+            bool front
+        ) {
+            axle.mu_lat = v.mu_lat;
+            axle.mu_long_accel = v.mu_long_accel;
+            axle.mu_long_brake = v.mu_long_brake;
+            axle.load_sensitivity = v.load_sensitivity;
+            axle.reference_load_N = static_corner_load_N(v, front);
+            if (axle.B_lat <= 0.0 || axle.C_lat <= 0.0 || axle.B_long <= 0.0 || axle.C_long <= 0.0) {
+                reset_pacejka_bce(axle);
+            }
+        }
+
+        void copy_global_to_pacejka_axles(apexbench::VehicleConfig& v) {
+            copy_global_to_pacejka_axle(v.pacejka_front, v, true);
+            copy_global_to_pacejka_axle(v.pacejka_rear, v, false);
+        }
+
+        void zero_aero_derivatives(apexbench::VehicleConfig& v) {
+            v.dcl_dh_front_1pm = 0.0;
+            v.dcl_dh_rear_1pm = 0.0;
+            v.dcl_dpitch_1pdeg = 0.0;
+            v.dcd_dh_front_1pm = 0.0;
+            v.dcd_dh_rear_1pm = 0.0;
+            v.dcd_dpitch_1pdeg = 0.0;
+            v.dbal_dh_front_1pm = 0.0;
+            v.dbal_dh_rear_1pm = 0.0;
+            v.dbal_dpitch_1pdeg = 0.0;
         }
 
         apexbench::VehicleConfig make_default_vehicle() {
@@ -55,7 +113,7 @@ namespace apex {
             v.cd = 1.05;
             v.aero_balance_front = 0.42;
             v.cl_min = 0.0;
-            v.cl_min = 0.0;
+            v.cl_max = 10.0;
             v.cd_min = 0.0;
             v.cd_max = 10.0;
             v.aero_balance_front_min = 0.0;
@@ -65,6 +123,7 @@ namespace apex {
             v.mu_long_accel = 1.25;
             v.mu_long_brake = 1.45;
             v.load_sensitivity = 0.00015;
+            copy_global_to_pacejka_axles(v);
             v.max_power_W = 60000.0;
             v.drivetrain_efficiency = 0.90;
             v.max_speed_mps = 35.0;
@@ -150,6 +209,22 @@ namespace apex {
 
             try {
                 apexbench::VehicleConfig& v = state.editor_vehicle;
+                if (v.cl_min > v.cl_max) {
+                    throw std::runtime_error("cl_min must be <= cl_max.");
+                }
+                if (v.cd_min > v.cd_max) {
+                    throw std::runtime_error("cd_min must be <= cd_max.");   
+                }
+                if (v.aero_balance_front_min < 0.0 || v.aero_balance_front_max > 1.0 || v.aero_balance_front_min > v.aero_balance_front_max) {
+                    throw std::runtime_error("aero_balance_front clamps must satisfy 0 <= min <= max <= 1.");
+                }
+                if (v.min_ride_height_m < 0.0) {
+                    throw std::runtime_error("min_ride_height_m must be >= 0.");
+                }
+                if (v.tire_model == apexbench::TireModelType::PacejkaCombined) {
+                    apexbench::validate_pacejka_axle_config(v.pacejka_front, "pacejka_front");
+                    apexbench::validate_pacejka_axle_config(v.pacejka_rear, "pacejka_rear");
+                }
                 if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
                     const apexbench::DrivetrainModel dt = apexbench::build_drivetrain_model(v);
                     v.max_power_W = dt.peak_power_W;
@@ -199,8 +274,543 @@ namespace apex {
         ) {
             return ImGui::InputDouble(label, &value, step, step_fast, fmt);
         }
-        
+
+        bool input_mm_from_m(const char* label, double& value_m, double step_mm, double step_fast_mm) {
+            double value_mm = value_m * 1000.0;
+            if (ImGui::InputDouble(label, &value_mm, step_mm, step_fast_mm, "%.2f")) {
+                value_m = value_mm * 0.001;
+                return true;
+            }
+            return false;
+        }
+
+        bool edit_pacejka_axle(
+            const char* header_label,
+            const char* id_prefix,
+            apexbench::PacejkaAxleConfig& axle,
+            double fallback_fz_ref_N,
+            const AppState& state
+        ) {
+            bool changed = false;
+            ImGui::PushID(id_prefix);
+            if (ImGui::TreeNodeEx(header_label, ImGuiTreeNodeFlags_DefaultOpen)) {
+                changed |= input_double_clamped("mu lat", axle.mu_lat, 0.05, 0.1, "%.3f");
+                changed |= input_double_clamped("mu long accel", axle.mu_long_accel, 0.05, 0.1, "%.3f");
+                changed |= input_double_clamped("mu long brake", axle.mu_long_brake, 0.05, 0.1, "%.3f");
+                changed |= input_double_clamped("Load sensitivity [1/N]", axle.load_sensitivity, 0.00001, 0.0001, "%.6f");
+                changed |= input_double_clamped("Ref load Fz0 [N]", axle.reference_load_N, 25.0, 100.0, "%.1f");
+
+                ImGui::SeparatorText("Lateral Magic Formula");
+                changed |= input_double_clamped("B lat (stiffness)", axle.B_lat, 0.25, 1.0, "%.3f");
+                changed |= input_double_clamped("C lat (shape)", axle.C_lat, 0.05, 0.1, "%.3f");
+                changed |= input_double_clamped("E lat (curvature)", axle.E_lat, 0.05, 0.2, "%.3f");
+
+                ImGui::SeparatorText("Longitudinal Magic Formula");
+                changed |= input_double_clamped("B long (stiffness)", axle.B_long, 0.25, 1.0, "%.3f");
+                changed |= input_double_clamped("C long (shape)", axle.C_long, 0.05, 0.1, "%.3f");
+                changed |= input_double_clamped("E long (curvature)", axle.E_long, 0.05, 0.2, "%.3f");
+
+                if (ImGui::SmallButton("Reset B/C/E defaults")) {
+                    reset_pacejka_bce(axle);
+                    changed = true;
+                }
+
+                try {
+                    const apexbench::PacejkaAxleModel m = apexbench::build_pacejka_axle_model(axle, fallback_fz_ref_N);
+                    mono_text(
+                        state.mono_font,
+                        "Peak slip: alpha=%.2f deg | kappa=%.3f",
+                        m.alpha_peak_rad * kRadToDeg,
+                        m.kappa_peak
+                    );
+                } catch (const std::exception& ex) {
+                    ImGui::TextColored(state.palette.loss_text, "Invalid: %s", ex.what());
+                }
+
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+            return changed;
+        }
+
+        void render_powertrain_preview_tab(
+            AppState& state,
+            apexbench::VehicleConfig& v,
+            bool& changed
+        ) {
+            bool dt_valid = false;
+            apexbench::DrivetrainModel dt{};
+            std::string val_error;
+            try {
+                if (v.drivetrain_efficiency <= 0.0 || v.drivetrain_efficiency > 1.0) {
+                    throw std::runtime_error("drivetrain_efficiency must be in (0, 1].");
+                }
+                dt = apexbench::build_drivetrain_model(v);
+                dt_valid = true;
+            } catch (const std::exception& ex) {
+                val_error = ex.what();
+            }
+
+            if (!dt_valid) {
+                ImGui::TextColored(state.palette.loss_text, "Validation error:");
+                ImGui::TextWrapped("%s", val_error.c_str());
+                return;
+            }
+
+            const double speed_cap_mps = (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve)
+                ? std::min(v.max_speed_mps, dt.redline_speed_mps)
+                : v.max_speed_mps;
+
+            if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
+                mono_text(
+                    state.mono_font,
+                    "Peak T: %.1f Nm @ %.0f RPM  |  Peak P: %.2f kW @ %.0f RPM  |  Redline: %.1f km/h",
+                    dt.peak_torque_Nm,
+                    dt.peak_torque_rpm,
+                    dt.peak_power_W / 1000.0,
+                    dt.peak_power_rpm,
+                    dt.redline_speed_mps * 3.6
+                );
+                if (ImGui::SmallButton("Match speed cap to redline")) {
+                    v.max_speed_mps = dt.redline_speed_mps;
+                    changed = true;
+                }
+            } else {
+                mono_text(
+                    state.mono_font,
+                    "Engine P: %.2f kW  |  Wheel P: %.2f kW  |  Speed cap: %.1f km/h",
+                    v.max_power_W / 1000.0,
+                    dt.constant_wheel_power_W / 1000.0,
+                    speed_cap_mps * 3.6
+                );
+            }
+
+            constexpr int kSamples = 120;
+            if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
+                std::vector<double> rpms(kSamples);
+                std::vector<double> torques(kSamples);
+                std::vector<double> powers_kW(kSamples);
+                const double r_span = std::max(1.0, dt.max_rpm - dt.idle_rpm);
+                for (int i = 0; i < kSamples; ++i) {
+                    const double rpm = dt.idle_rpm + r_span * (static_cast<double>(i) / (kSamples - 1));
+                    const double tq = apexbench::interpolate_torque_Nm(dt.torque_curve, rpm);
+                    rpms[static_cast<std::size_t>(i)] = rpm;
+                    torques[static_cast<std::size_t>(i)] = tq;
+                    powers_kW[static_cast<std::size_t>(i)] = (tq * rpm * kRpmToRadps) / 1000.0;
+                }
+
+                if (ImPlot::BeginPlot("Engine torque curve##ve_torque", ImVec2(-1.0f, 185.0f))) {
+                    ImPlot::SetupAxes("RPM", "Torque [Nm]");
+                    ImPlot::PlotLine(
+                        "T(RPM)",
+                        rpms.data(),
+                        torques.data(),
+                        kSamples,
+                        line_spec(state.palette.trace_primary, 2.2f)
+                    );
+                    ImPlot::EndPlot();
+                }
+
+                if (ImPlot::BeginPlot("Engine power curve##ve_power", ImVec2(-1.0f, 185.0f))) {
+                    ImPlot::SetupAxes("RPM", "Power [kW]");
+                    ImPlot::PlotLine(
+                        "P(RPM)",
+                        rpms.data(),
+                        powers_kW.data(),
+                        kSamples,
+                        line_spec(state.palette.trace_long, 2.2f)
+                    );
+                    ImPlot::EndPlot();
+                }
+            }
+
+            const double v_max_plot = std::max(10.0, speed_cap_mps * 1.05);
+            const double v_min_plot = (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) ? 0.5 : 3.0;
+            std::vector<double> speeds_kph(kSamples);
+            std::vector<double> f_env(kSamples);
+            std::vector<double> f_resist(kSamples);
+            for (int i = 0; i < kSamples; ++i) {
+                const double spd = v_min_plot + (v_max_plot - v_min_plot) * (static_cast<double>(i) / (kSamples - 1));
+                speeds_kph[static_cast<std::size_t>(i)] = spd * 3.6;
+                f_env[static_cast<std::size_t>(i)] = apexbench::evaluate_drivetrain(dt, spd).wheel_force_N;
+                const double q = 0.5 * kPreviewAirDensity * v.frontal_area_m2 * spd * spd;
+                const double df = q * v.cl;
+                const double drag = q * v.cd;
+                f_resist[static_cast<std::size_t>(i)] = drag + v.rolling_resistance_coeff * (v.mass_kg * apexbench::kGravityMps2 + df);
+            }
+
+            const std::array<ImVec4, 8> gear_colors = {
+                state.palette.trace_fz_fl,
+                state.palette.trace_fz_fr,
+                state.palette.trace_fz_rl,
+                state.palette.trace_fz_rr,
+                state.palette.trace_alpha_f,
+                state.palette.trace_alpha_r,
+                state.palette.trace_lat,
+                state.palette.trace_df
+            };
+
+            if (ImPlot::BeginPlot("Tractive force vs resistance##ve_force", ImVec2(-1.0f, 240.0f))) {
+                ImPlot::SetupAxes("Speed [km/h]", "Force [N]");
+                ImPlot::SetupLegend(ImPlotLocation_NorthEast);
+                if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
+                    for (std::size_t g = 0; g < dt.gear_ratios.size(); ++g) {
+                        std::vector<double> g_spd;
+                        std::vector<double> g_frc;
+                        g_spd.reserve(kSamples);
+                        g_frc.reserve(kSamples);
+                        for (int i = 0; i < kSamples; ++i) {
+                            const double spd = speeds_kph[static_cast<std::size_t>(i)] / 3.6;
+                            const double f = apexbench::drivetrain_force_in_gear_N(dt, g, spd);
+                            if (f > 0.0) {
+                                g_spd.push_back(speeds_kph[static_cast<std::size_t>(i)]);
+                                g_frc.push_back(f);
+                            }
+                        }
+                        if (!g_spd.empty()) {
+                            char lbl[16]{};
+                            std::snprintf(lbl, sizeof(lbl), "G%zu", g + 1);
+                            ImPlot::PlotLine(
+                                lbl,
+                                g_spd.data(),
+                                g_frc.data(),
+                                static_cast<int>(g_spd.size()),
+                                line_spec(gear_colors[g % gear_colors.size()], 1.4f)
+                            );
+                        }
+                    }
+                }
+                ImPlot::PlotLine(
+                    "Optimal envelope",
+                    speeds_kph.data(),
+                    f_env.data(),
+                    kSamples,
+                    line_spec(state.palette.trace_primary, 2.3f)
+                );
+                ImPlot::PlotLine(
+                    "Drag + Crr",
+                    speeds_kph.data(),
+                    f_resist.data(),
+                    kSamples,
+                    line_spec(state.palette.trace_drag, 2.0f)
+                );
+                ImPlot::EndPlot();
+            }
+        }
+
+        void render_tire_preview_tab(const AppState& state, const apexbench::VehicleConfig& v) {
+            if (v.tire_model == apexbench::TireModelType::PacejkaCombined) {
+                static bool show_fz_family = true;
+                static int family_axle = 0;  // 0 = Front, 1 = Rear
+                static float fz_scale = 1.0f;
+                static float combined_kappa = 0.0f;
+                static float combined_alpha_deg = 0.0f;
+
+                ImGui::Checkbox("Show Fz family (0.5x / 1.0x / 1.5x)", &show_fz_family);
+                ImGui::SameLine();
+                if (show_fz_family) {
+                    ImGui::RadioButton("Front", &family_axle, 0);
+                    ImGui::SameLine();
+                    ImGui::RadioButton("Rear", &family_axle, 1);
+                } else {
+                    ImGui::SetNextItemWidth(130.0f);
+                    ImGui::SliderFloat("Fz scale", &fz_scale, 0.25f, 2.25f, "%.2fx");
+                }
+
+                ImGui::SetNextItemWidth(160.0f);
+                ImGui::SliderFloat("kappa @ Fy plot", &combined_kappa, -0.25f, 0.25f, "%.3f");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(160.0f);
+                ImGui::SliderFloat("alpha @ Fx plot [deg]", &combined_alpha_deg, -12.0f, 12.0f, "%.1f");
+
+                const double fz_f_static = static_corner_load_N(v, true);
+                const double fz_r_static = static_corner_load_N(v, false);
+                
+                apexbench::PacejkaAxleModel m_front{};
+                apexbench::PacejkaAxleModel m_rear{};
+                try {
+                    m_front = apexbench::build_pacejka_axle_model(v.pacejka_front, fz_f_static);
+                    m_rear = apexbench::build_pacejka_axle_model(v.pacejka_rear, fz_r_static);
+                } catch (const std::exception& ex) {
+                    ImGui::TextColored(state.palette.loss_text, "Pacejka error: %s", ex.what());
+                    return;
+                }
+
+                mono_text(
+                    state.mono_font,
+                    "Front: Fz0=%.0f N, alpha_pk=%.2f deg, k_pk=%.3f  |  Rear: Fz0=%.0f N, alpha_pk=%.2f deg, k_pk=%.3f",
+                    m_front.params.reference_load_N,
+                    m_front.alpha_peak_rad * kRadToDeg,
+                    m_front.kappa_peak,
+                    m_rear.params.reference_load_N,
+                    m_rear.alpha_peak_rad * kRadToDeg,
+                    m_rear.kappa_peak
+                );
+
+                constexpr int kN = 121;
+                std::vector<double> alphas(kN);
+                std::vector<double> kappas(kN);
+                for (int i = 0; i < kN; ++i) {
+                    const double t = static_cast<double>(i) / (kN - 1);
+                    alphas[static_cast<std::size_t>(i)] = -15.0 + 30.0 * t;
+                    kappas[static_cast<std::size_t>(i)] = -0.25 + 0.50 * t;
+                }
+
+                const std::array<double, 3> scales = {0.5, 1.0, 1.5};
+                const std::array<ImVec4, 3> fam_cols = {
+                    state.palette.trace_fz_fl,
+                    state.palette.trace_primary,
+                    state.palette.trace_lat
+                };
+
+                if (ImPlot::BeginPlot("Lateral force Fy(alpha)##ve_pacejka_fy", ImVec2(-1.0f, 235.0f))) {
+                    ImPlot::SetupAxes("Slip angle alpha [deg]", "Fy [N]");
+                    ImPlot::SetupLegend(ImPlotLocation_NorthWest);
+                    std::vector<double> fy(kN);
+
+                    if (show_fz_family) {
+                        const apexbench::PacejkaAxleModel& m = (family_axle == 0) ? m_front : m_rear;
+                        const double fz_base = (family_axle == 0) ? fz_f_static : fz_r_static;
+                        const char* ax_name = (family_axle == 0) ? "F" : "R";
+                        for (std::size_t s = 0; s < scales.size(); ++s) {
+                            const double fz = fz_base * scales[s];
+                            for (int i = 0; i < kN; ++i) {
+                                fy[static_cast<std::size_t>(i)] = apexbench::evaluate_pacejka_combined(
+                                    m,
+                                    fz,
+                                    alphas[static_cast<std::size_t>(i)] * kDegToRad,
+                                    static_cast<double>(combined_kappa)
+                                ).fy_N;
+                            }
+                            char lbl[40]{};
+                            std::snprintf(lbl, sizeof(lbl), "%s %.1fx (%.0f N)", ax_name, scales[s], fz);
+                            ImPlot::PlotLine(lbl, alphas.data(), fy.data(), kN, line_spec(fam_cols[s], 2.0f));
+                        }
+                    } else {
+                        const double fz_f = fz_f_static * static_cast<double>(fz_scale);
+                        const double fz_r = fz_r_static * static_cast<double>(fz_scale);
+                        for (int i = 0; i < kN; ++i) {
+                            fy[static_cast<std::size_t>(i)] = apexbench::evaluate_pacejka_combined(
+                                m_front,
+                                fz_f,
+                                alphas[static_cast<std::size_t>(i)] * kDegToRad,
+                                static_cast<double>(combined_kappa)
+                            ).fy_N;
+                        }
+                        ImPlot::PlotLine("Front Fy", alphas.data(), fy.data(), kN, line_spec(state.palette.trace_alpha_f, 2.2f));
+                        for (int i = 0; i < kN; ++i) {
+                            fy[static_cast<std::size_t>(i)] = apexbench::evaluate_pacejka_combined(
+                                m_rear,
+                                fz_r,
+                                alphas[static_cast<std::size_t>(i)] * kDegToRad,
+                                static_cast<double>(combined_kappa)
+                            ).fy_N;
+                        }
+                        ImPlot::PlotLine("Rear Fy", alphas.data(), fy.data(), kN, line_spec(state.palette.trace_alpha_r, 2.2f));
+                    }
+                    ImPlot::EndPlot();
+                }
+
+                if (ImPlot::BeginPlot("Longitudinal force Fx(kappa)##ve_pacejka_fx", ImVec2(-1.0f, 235.0f))) {
+                    ImPlot::SetupAxes("Slip ratio kappa [-]", "Fx [N]");
+                    ImPlot::SetupLegend(ImPlotLocation_NorthWest);
+                    std::vector<double> fx(kN);
+
+                    if (show_fz_family) {
+                        const apexbench::PacejkaAxleModel& m = (family_axle == 0) ? m_front : m_rear;
+                        const double fz_base = (family_axle == 0) ? fz_f_static : fz_r_static;
+                        const char* ax_name = (family_axle == 0) ? "F" : "R";
+                        for (std::size_t s = 0; s < scales.size(); ++s) {
+                            const double fz = fz_base * scales[s];
+                            for (int i = 0; i < kN; ++i) {
+                                fx[static_cast<std::size_t>(i)] = apexbench::evaluate_pacejka_combined(
+                                    m,
+                                    fz,
+                                    static_cast<double>(combined_alpha_deg) * kDegToRad,
+                                    kappas[static_cast<std::size_t>(i)]
+                                ).fx_N;
+                            }
+                            char lbl[40]{};
+                            std::snprintf(lbl, sizeof(lbl), "%s %.1fx (%.0f N)", ax_name, scales[s], fz);
+                            ImPlot::PlotLine(lbl, kappas.data(), fx.data(), kN, line_spec(fam_cols[s], 2.0f));
+                        }
+                    } else {
+                        const double fz_f = fz_f_static * static_cast<double>(fz_scale);
+                        const double fz_r = fz_r_static * static_cast<double>(fz_scale);
+                        for (int i = 0; i < kN; ++i) {
+                            fx[static_cast<std::size_t>(i)] = apexbench::evaluate_pacejka_combined(
+                                m_front,
+                                fz_f,
+                                static_cast<double>(combined_alpha_deg) * kDegToRad,
+                                kappas[static_cast<std::size_t>(i)]
+                            ).fx_N;
+                        }
+                        ImPlot::PlotLine("Front Fx", kappas.data(), fx.data(), kN, line_spec(state.palette.trace_alpha_f, 2.2f));
+                        for (int i = 0; i < kN; ++i) {
+                            fx[static_cast<std::size_t>(i)] = apexbench::evaluate_pacejka_combined(
+                                m_rear,
+                                fz_r,
+                                static_cast<double>(combined_alpha_deg) * kDegToRad,
+                                kappas[static_cast<std::size_t>(i)]
+                            ).fx_N;
+                        }
+                        ImPlot::PlotLine("Rear Fx", kappas.data(), fx.data(), kN, line_spec(state.palette.trace_alpha_r, 2.2f));
+                    }
+                    ImPlot::EndPlot();
+                }
+                return;
+            }
+
+            const bool is_simple = (v.tire_model == apexbench::TireModelType::SimpleG);
+            const double sens = is_simple ? 0.0 : v.load_sensitivity;
+            const double fz_ref = std::max(100.0, 0.25 * v.mass_kg * apexbench::kGravityMps2);
+            const double fz_max = std::max(1200.0, fz_ref * 3.0);
+
+            ImGui::TextColored(
+                state.palette.muted_text,
+                "Model: %s (Fz_ref = %.0f N/wheel). Switch to Pacejka Combined for B/C/E slip curves.", 
+                is_simple ? "Simple G" : "Linear Load-Sensitive", 
+                fz_ref
+            );
+
+            constexpr int kN = 100;
+            std::vector<double> fz(kN), mu_lat(kN), mu_acc(kN), mu_brk(kN);
+            std::vector<double> fy_pk(kN), fx_acc(kN), fx_brk(kN);
+            for (int i = 0; i < kN; ++i) {
+                const double load = 50.0 + (fz_max - 50.0) * (static_cast<double>(i) / (kN - 1));
+                fz[static_cast<std::size_t>(i)] = load;
+                mu_lat[static_cast<std::size_t>(i)] = apexbench::effective_tire_mu(v.mu_lat, load, fz_ref, sens);
+                mu_acc[static_cast<std::size_t>(i)] = apexbench::effective_tire_mu(v.mu_long_accel, load, fz_ref, sens);
+                mu_brk[static_cast<std::size_t>(i)] = apexbench::effective_tire_mu(v.mu_long_brake, load, fz_ref, sens);
+                fy_pk[static_cast<std::size_t>(i)] = mu_lat[static_cast<std::size_t>(i)] * load;
+                fx_acc[static_cast<std::size_t>(i)] = mu_acc[static_cast<std::size_t>(i)] * load;
+                fx_brk[static_cast<std::size_t>(i)] = mu_brk[static_cast<std::size_t>(i)] * load;
+            }
+
+            if (ImPlot::BeginPlot("Effective mu vs Fz##ve_lin_mu", ImVec2(-1.0f, 210.0f))) {
+                ImPlot::SetupAxes("Wheel load Fz [N]", "mu_eff [-]");
+                ImPlot::SetupLegend(ImPlotLocation_NorthEast);
+                ImPlot::PlotLine("mu lat", fz.data(), mu_lat.data(), kN, line_spec(state.palette.trace_lat, 2.1f));
+                ImPlot::PlotLine("mu accel", fz.data(), mu_acc.data(), kN, line_spec(state.palette.trace_long, 2.0f));
+                ImPlot::PlotLine("mu brake", fz.data(), mu_brk.data(), kN, line_spec(state.palette.trace_drag, 2.0f));
+                ImPlot::EndPlot();
+            }
+
+            if (ImPlot::BeginPlot("Peak tire force vs Fz##ve_lin_force", ImVec2(-1.0f, 210.0f))) {
+                ImPlot::SetupAxes("Wheel load Fz [N]", "Peak force [N]");
+                ImPlot::SetupLegend(ImPlotLocation_NorthWest);
+                ImPlot::PlotLine("Fy peak", fz.data(), fy_pk.data(), kN, line_spec(state.palette.trace_lat, 2.1f));
+                ImPlot::PlotLine("Fx accel", fz.data(), fx_acc.data(), kN, line_spec(state.palette.trace_long, 2.0f));
+                ImPlot::PlotLine("Fx brake", fz.data(), fx_brk.data(), kN, line_spec(state.palette.trace_drag, 2.0f));
+                ImPlot::EndPlot();
+            }
+        }
+
+        void render_aero_preview_tab(const AppState& state, const apexbench::VehicleConfig& v) {
+            static float test_ax_g = 0.0f;
+            static float test_ay_g = 0.0f;
+            ImGui::SetNextItemWidth(150.0f);
+            ImGui::SliderFloat("ax [G]", &test_ax_g, -2.5f, 1.5f, "%.2f");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(150.0f);
+            ImGui::SliderFloat("ay [G]", &test_ay_g, 0.0f, 2.5f, "%.2f");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("0 G")) {
+                test_ax_g = 0.0f;
+                test_ay_g = 0.0f;
+            }
+
+            if (v.mass_kg <= 0.0 || v.wheelbase_m <= 0.0 || v.track_front_m <= 0.0 || v.track_rear_m <= 0.0) {
+                ImGui::TextColored(state.palette.loss_text, "Mass, wheelbase, and tracks must be > 0.");
+                return;
+            }
+
+            apexbench::TrackConfig preview_track{};
+            preview_track.air_density_kgpm3 = kPreviewAirDensity;
+
+            constexpr int kN = 100;
+            const double v_max = std::max(20.0, v.max_speed_mps * 1.05);
+            std::vector<double> spd_kph(kN), cl_eff(kN), cd_eff(kN), bal_eff(kN);
+            std::vector<double> rh_f_mm(kN), rh_r_mm(kN), rh_min_mm(kN), df_N(kN), drag_N(kN);
+            int non_conv = 0;
+            bool bottomed = false;
+            double max_pitch_abs = 0.0;
+            double end_pitch = 0.0;
+
+            try {
+                for (int i = 0; i < kN; ++i) {
+                    const double spd = v_max * (static_cast<double>(i) / (kN - 1));
+                    const apexbench::WheelLoads wl = apexbench::compute_wheel_loads(
+                        v,
+                        preview_track,
+                        spd,
+                        static_cast<double>(test_ax_g) * apexbench::kGravityMps2,
+                        static_cast<double>(test_ay_g) * apexbench::kGravityMps2
+                    );
+                    const std::size_t idx = static_cast<std::size_t>(i);
+                    spd_kph[idx] = spd * 3.6;
+                    cl_eff[idx] = wl.cl_eff;
+                    cd_eff[idx] = wl.cd_eff;
+                    bal_eff[idx] = wl.aero_balance_front_eff;
+                    rh_f_mm[idx] = wl.ride_height_front_m * 1000.0;
+                    rh_r_mm[idx] = wl.ride_height_rear_m * 1000.0;
+                    rh_min_mm[idx] = v.min_ride_height_m * 1000.0;
+                    df_N[idx] = wl.downforce_N;
+                    drag_N[idx] = wl.drag_N;
+                    if (!wl.aero_converged) {
+                        ++non_conv;
+                    }
+                    if (v.min_ride_height_m > 0.0 && (wl.ride_height_front_m <= v.min_ride_height_m + 1e-6 || wl.ride_height_rear_m <= v.min_ride_height_m + 1e-6)) {
+                        bottomed = true;
+                    }
+                    max_pitch_abs = std::max(max_pitch_abs, std::abs(wl.pitch_deg));
+                    end_pitch = wl.pitch_deg;
+                }
+            } catch (const std::exception& ex) {
+                ImGui::TextColored(state.palette.loss_text, "Aero evaluation error: %s", ex.what());
+                return;
+            }
+
+            mono_text(
+                state.mono_font,
+                "At %.0f km/h: DF=%.0f N | Drag=%.0f N | Pitch=%.2f deg (max |p|=%.2f)",
+                spd_kph.back(),
+                df_N.back(),
+                drag_N.back(),
+                end_pitch,
+                max_pitch_abs
+            );
+            if (non_conv > 0 || bottomed) {
+                ImGui::TextColored(
+                    state.palette.loss_text,
+                    "%s%s",
+                    bottomed ? "Hits min_ride_height. " : "",
+                    (non_conv > 0) ? "Aero iteration did not converge on some speeds." : ""
+                );
+            }
+
+            if (ImPlot::BeginPlot("Dynamic CL / CD / Balance##ve_aero_coeffs", ImVec2(-1.0f, 195.0f))) {
+                ImPlot::SetupAxes("Speed [km/h]", "Coeff / Fraction");
+                ImPlot::SetupLegend(ImPlotLocation_NorthWest);
+                ImPlot::PlotLine("CL eff", spd_kph.data(), cl_eff.data(), kN, line_spec(state.palette.trace_df, 2.2f));
+                ImPlot::PlotLine("CD eff", spd_kph.data(), cd_eff.data(), kN, line_spec(state.palette.trace_drag, 2.0f));
+                ImPlot::PlotLine("Aero bal F", spd_kph.data(), bal_eff.data(), kN, line_spec(state.palette.trace_primary, 2.0f));
+                ImPlot::EndPlot();
+            }
+
+            if (ImPlot::BeginPlot("Ride heights vs speed##ve_aero_rh", ImVec2(-1.0f, 195.0f))) {
+                ImPlot::SetupAxes("Speed [km/h]", "Ride height [mm]");
+                ImPlot::SetupLegend(ImPlotLocation_NorthEast);
+                ImPlot::PlotLine("Front RH", spd_kph.data(), rh_f_mm.data(), kN, line_spec(state.palette.trace_alpha_f, 2.2f));
+                ImPlot::PlotLine("Rear RH", spd_kph.data(), rh_r_mm.data(), kN, line_spec(state.palette.trace_alpha_r, 2.2f));
+                if (v.min_ride_height_m > 0.0) {
+                    ImPlot::PlotLine("Min RH", spd_kph.data(), rh_min_mm.data(), kN, line_spec(state.palette.loss_text, 1.5f));
+                }
+                ImPlot::EndPlot();
+            }
+        }
     }
+
 
     void render_vehicle_editor_window(AppState& state) {
         const auto& txt = apex::ui_text();
@@ -219,6 +829,7 @@ namespace apex {
                 load_vehicle_into_editor(state, *picked);
             }
         }
+
         ImGui::SameLine();
         if (ImGui::Button("Load Solver Selected")) {
             if (!state.selected_vehicle_path.empty()) {
@@ -246,7 +857,7 @@ namespace apex {
         if (ImGui::Button(is_protected ? "Save Copy & Run" : "Save & Run")) {
             if (is_protected && !state.vehicle_editor_dirty) {
                 state.selected_vehicle_path = state.editor_vehicle_path;
-                run_solver_from_ui(state);
+                state.selected_vehicle_path = state.editor_vehicle_path;
             } else if (save_editor_vehicle(state, is_protected)) {
                 run_solver_from_ui(state);
             }
@@ -273,13 +884,13 @@ namespace apex {
             ImGui::SameLine(0.0f, 8.0f);
             ImGui::TextColored(state.palette.loss_text, "[FIXTURE]");
         }
-    
-
-        ImGui::SameLine(0.0f, 14.0f);
-        ImGui::TextColored(state.vehicle_editor_dirty ? state.palette.loss_text : state.palette.muted_text, "%s%s", file_label.c_str(), state.vehicle_editor_dirty ? " *" : "");
 
         if (!state.editor_status.empty()) {
-            ImGui::TextColored(state.editor_status_is_error ? state.palette.loss_text : state.palette.gain_text, "%s", state.editor_status.c_str());
+            ImGui::TextColored(
+                state.editor_status_is_error ? state.palette.loss_text : state.palette.gain_text,
+                "%s",
+                state.editor_status.c_str()
+            );
         }
 
         ImGui::Separator();
@@ -308,11 +919,64 @@ namespace apex {
                     changed |= input_double_clamped("Brake bias front", v.brake_bias_front, 0.01, 0.05, "%.3f");
                 }
 
+                if (ImGui::CollapsingHeader("Suspension & Ride Heights")) {
+                    changed |= input_mm_from_m("Static RH front [mm]", v.ride_height_front_static_m, 1.0, 5.0);
+                    changed |= input_mm_from_m("Static RH rear [mm]", v.ride_height_rear_static_m, 1.0, 5.0);
+                    changed |= input_mm_from_m("Min ride height [mm]", v.min_ride_height_m, 0.5, 2.0);
+                    changed |= input_double_clamped("Heave stiff front [N/m]", v.heave_stiffness_front_Npm, 1000.0, 5000.0, "%.0f");
+                    changed |= input_double_clamped("Heave stiff rear [N/m]", v.heave_stiffness_rear_Npm, 1000.0, 5000.0, "%.0f");
+                    mono_text(
+                        state.mono_font,
+                        "Heave: F %.1f N/mm | R %.1f N/mm | Static Fz/wheel: F %.0f N, R %.0f N",
+                        v.heave_stiffness_front_Npm * 0.001,
+                        v.heave_stiffness_rear_Npm * 0.001,
+                        static_corner_load_N(v, true),
+                        static_corner_load_N(v, false)
+                    );
+                    if (v.min_ride_height_m > 0.0 && ((v.ride_height_front_static_m > 0.0 && v.ride_height_front_static_m < v.min_ride_height_m) || (v.ride_height_rear_static_m > 0.0 && v.ride_height_rear_static_m < v.min_ride_height_m))) {
+                        ImGui::TextColored(
+                            state.palette.loss_text,
+                            "Static ride height is below min_ride_height."
+                        );
+                    }
+                }
+
                 if (ImGui::CollapsingHeader("Aerodynamics", ImGuiTreeNodeFlags_DefaultOpen)) {
                     changed |= input_double_clamped("Frontal area [m^2]", v.frontal_area_m2, 0.05, 0.2, "%.3f");
                     changed |= input_double_clamped("CL (downforce)", v.cl, 0.05, 0.25, "%.3f");
                     changed |= input_double_clamped("CD (drag)", v.cd, 0.02, 0.1, "%.3f");
                     changed |= input_double_clamped("Aero balance front", v.aero_balance_front, 0.01, 0.05, "%.3f");
+
+                    if (ImGui::TreeNode("Dynamic Aero Derivatives & Clamps")) {
+                        ImGui::SeparatorText("CL derivatives");
+                        changed |= input_double_clamped("dCL/dh front [1/m]", v.dcl_dh_front_1pm, 0.5, 2.0, "%.3f");
+                        changed |= input_double_clamped("dCL/dh rear [1/m]", v.dcl_dh_rear_1pm, 0.5, 2.0, "%.3f");
+                        changed |= input_double_clamped("dCL/dpitch [1/deg]", v.dcl_dpitch_1pdeg, 0.01, 0.05, "%.4f");
+
+                        ImGui::SeparatorText("CD derivatives");
+                        changed |= input_double_clamped("dCD/dh front [1/m]", v.dcd_dh_front_1pm, 0.2, 1.0, "%.3f");
+                        changed |= input_double_clamped("dCD/dh rear [1/m]", v.dcd_dh_rear_1pm, 0.2, 1.0, "%.3f");
+                        changed |= input_double_clamped("dCD/dpitch [1/deg]", v.dcd_dpitch_1pdeg, 0.01, 0.05, "%.4f");
+
+                        ImGui::SeparatorText("Balance derivatives");
+                        changed |= input_double_clamped("dBal/dh front [1/m]", v.dbal_dh_front_1pm, 0.1, 0.5, "%.3f");
+                        changed |= input_double_clamped("dBal/dh rear [1/m]", v.dbal_dh_rear_1pm, 0.1, 0.5, "%.3f");
+                        changed |= input_double_clamped("dBal/dpitch [1/deg]", v.dbal_dpitch_1pdeg, 0.005, 0.02, "%.4f");
+
+                        ImGui::SeparatorText("Dynamic Clamps");
+                        changed |= input_double_clamped("CL min", v.cl_min, 0.1, 0.5, "%.3f");
+                        changed |= input_double_clamped("CL max", v.cl_max, 0.1, 0.5, "%.3f");
+                        changed |= input_double_clamped("CD min", v.cd_min, 0.05, 0.2, "%.3f");
+                        changed |= input_double_clamped("CD max", v.cd_max, 0.05, 0.2, "%.3f");
+                        changed |= input_double_clamped("Aero bal F min", v.aero_balance_front_min, 0.02, 0.1, "%.3f");
+                        changed |= input_double_clamped("Aero bal F max", v.aero_balance_front_max, 0.02, 0.1, "%.3f");
+
+                        if (ImGui::SmallButton("Zero aero derivatives")) {
+                            zero_aero_derivatives(v);
+                            changed = true;
+                        }
+                        ImGui::TreePop();
+                    }
                 }
 
                 if (ImGui::CollapsingHeader("Tires", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -328,9 +992,19 @@ namespace apex {
                         tire_idx = 2;
                     }
                     if (ImGui::Combo("Tire model", &tire_idx, kTireModels, 3)) {
-                        if (tire_idx == 0) v.tire_model = apexbench::TireModelType::LinearLoadSensitive;
-                        else if (tire_idx == 1) v.tire_model = apexbench::TireModelType::PacejkaCombined;
-                        else v.tire_model = apexbench::TireModelType::SimpleG;
+                        if (tire_idx == 0) {
+                            v.tire_model = apexbench::TireModelType::LinearLoadSensitive;
+                        } else if (tire_idx == 1) {
+                            v.tire_model = apexbench::TireModelType::PacejkaCombined;
+                            if (v.pacejka_front.mu_lat <= 0.0) {
+                                copy_global_to_pacejka_axle(v.pacejka_front, v, true);
+                            }
+                            if (v.pacejka_rear.mu_lat <= 0.0) {
+                                copy_global_to_pacejka_axle(v.pacejka_rear, v, false);
+                            }
+                        } else {
+                            v.tire_model = apexbench::TireModelType::SimpleG;
+                        }
                         changed = true;
                     }
                     changed |= input_double_clamped("mu lat", v.mu_lat, 0.05, 0.1, "%.3f");
@@ -342,9 +1016,38 @@ namespace apex {
                     changed |= input_double_clamped("Load sensitivity [1/N]", v.load_sensitivity, 0.00001, 0.0001, "%.6f");
                     ImGui::EndDisabled();
                     if (is_simple) {
-                        ImGui::TextColored(state.palette.muted_text, "Simple G keeps constant mu and retains downforce + Fz transfer.");
+                        ImGui::TextColored(
+                            state.palette.muted_text,
+                            "Simple G keeps constant mu and retains downforce + Fz transfer."
+                        );
                     } else if (v.tire_model == apexbench::TireModelType::PacejkaCombined) {
-                        ImGui::TextColored(state.palette.muted_text, "Per-axle Pacejka B/C/E values are preserved on save.");
+                        ImGui::TextColored(
+                            state.palette.muted_text,
+                            "Per-axle Pacejka parameters below update the Tire Curves tab live."
+                        );
+                        if (ImGui::SmallButton("Copy global mu/sens -> Axles")) {
+                            copy_global_to_pacejka_axles(v);
+                            changed = true;
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Copy Front -> Rear")) {
+                            v.pacejka_rear = v.pacejka_front;
+                            changed = true;
+                        }
+                        changed |= edit_pacejka_axle(
+                            "Pacejka Front Axle",
+                            "p_front",
+                            v.pacejka_front,
+                            static_corner_load_N(v, true),
+                            state
+                        );
+                        changed |= edit_pacejka_axle(
+                            "Pacejka Rear Axle",
+                            "p_rear",
+                            v.pacejka_rear,
+                            static_corner_load_N(v, false),
+                            state
+                        );
                     }
                 }
 
@@ -519,167 +1222,28 @@ namespace apex {
                         changed |= input_double_clamped("Fuel density [kg/L]", v.fuel_density_kg_per_L, 0.005, 0.02, "%.3f");
                     }
                 }
+
             }
             ImGui::EndChild();
 
+
+
             ImGui::TableSetColumnIndex(1);
             if (ImGui::BeginChild("ve_plots_scroll", ImVec2(0.0f, 0.0f), false)) {
-                bool dt_valid = false;
-                apexbench::DrivetrainModel dt{};
-                std::string val_error;
-                try {
-                    if (v.drivetrain_efficiency <= 0.0 || v.drivetrain_efficiency > 1.0) {
-                        throw std::runtime_error("drivetrain_efficiency must be in (0, 1].");
+                if (ImGui::BeginTabBar("ve_preview_tabs")) {
+                    if (ImGui::BeginTabItem("Powertrain & Force")) {
+                        render_powertrain_preview_tab(state, v, changed);
+                        ImGui::EndTabItem();
                     }
-                    dt = apexbench::build_drivetrain_model(v);
-                    dt_valid = true;
-                } catch (const std::exception& ex) {
-                    val_error = ex.what();
-                }
-
-                if (!dt_valid) {
-                    ImGui::TextColored(state.palette.loss_text, "Validation error:");
-                    ImGui::TextWrapped("%s", val_error.c_str());
-                } else {
-                    const double speed_cap_mps = (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve)
-                        ? std::min(v.max_speed_mps, dt.redline_speed_mps)
-                        : v.max_speed_mps;
-                    
-                    if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
-                        mono_text(
-                            state.mono_font,
-                            "Peak T: %.1f Nm @ %.0f RPM  |  Peak P: %.2f kW @ %.0f RPM  |  Redline: %.1f km/h",
-                            dt.peak_torque_Nm,
-                            dt.peak_torque_rpm,
-                            dt.peak_power_W / 1000.0,
-                            dt.peak_power_rpm,
-                            dt.redline_speed_mps * 3.6
-                        );
-                        if (ImGui::SmallButton("Match speed cap to redline")) {
-                            v.max_speed_mps = dt.redline_speed_mps;
-                            changed = true;
-                        }
-                    } else {
-                        mono_text(
-                            state.mono_font,
-                            "Engine P: %.2f kW  |  Wheel P: %.2f kW  |  Speed cap: %.1f km/h",
-                            v.max_power_W / 1000.0,
-                            dt.constant_wheel_power_W / 1000.0,
-                            speed_cap_mps * 3.6
-                        );
+                    if (ImGui::BeginTabItem("Tire Curves (Live)")) {
+                        render_tire_preview_tab(state, v);
+                        ImGui::EndTabItem();
                     }
-
-                    constexpr int kSamples = 120;
-                    if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
-                        std::vector<double> rpms(kSamples);
-                        std::vector<double> torques(kSamples);
-                        std::vector<double> powers_kW(kSamples);
-                        const double r_span = std::max(1.0, dt.max_rpm - dt.idle_rpm);
-                        for (int i = 0; i < kSamples; ++i) {
-                            const double rpm = dt.idle_rpm + r_span * (static_cast<double>(i) / (kSamples - 1));
-                            const double tq = apexbench::interpolate_torque_Nm(dt.torque_curve, rpm);
-                            rpms[static_cast<std::size_t>(i)] = rpm;
-                            torques[static_cast<std::size_t>(i)] = tq;
-                            powers_kW[static_cast<std::size_t>(i)] = (tq * rpm * kRpmToRadps) / 1000.0;
-                        }
-
-                        if (ImPlot::BeginPlot("Engine torque curve##ve_torque", ImVec2(-1.0f, 185.0f))) {
-                            ImPlot::SetupAxes("RPM", "Torque [Nm]");
-                            ImPlot::PlotLine(
-                                "T(RPM)",
-                                rpms.data(),
-                                torques.data(),
-                                kSamples,
-                                line_spec(state.palette.trace_primary, 2.2f)
-                            );
-                            ImPlot::EndPlot();
-                        }
-
-                         if (ImPlot::BeginPlot("Engine power curve##ve_power", ImVec2(-1.0f, 185.0f))) {
-                            ImPlot::SetupAxes("RPM", "Power [kW]");
-                            ImPlot::PlotLine(
-                                "P(RPM)",
-                                rpms.data(),
-                                powers_kW.data(),
-                                kSamples,
-                                line_spec(state.palette.trace_long, 2.2f)
-                            );
-                            ImPlot::EndPlot();
-                         }
+                    if (ImGui::BeginTabItem("Dynamic Aero")) {
+                        render_aero_preview_tab(state, v);
+                        ImGui::EndTabItem();
                     }
-
-                    const double v_max_plot = std::max(10.0, speed_cap_mps * 1.05);
-                    const double v_min_plot = (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) ? 0.5 : 3.0;
-                    std::vector<double> speeds_kph(kSamples);
-                    std::vector<double> f_env(kSamples);
-                    std::vector<double> f_resist(kSamples);
-                    for (int i = 0; i < kSamples; ++i) {
-                        const double spd = v_min_plot + (v_max_plot - v_min_plot) * (static_cast<double>(i) / (kSamples - 1));
-                        speeds_kph[static_cast<std::size_t>(i)] = spd * 3.6;
-                        f_env[static_cast<std::size_t>(i)] = apexbench::evaluate_drivetrain(dt, spd).wheel_force_N;
-                        const double q = 0.5 * kPreviewAirDensity * v.frontal_area_m2 * spd * spd;
-                        const double df = q * v.cl;
-                        const double drag = q * v.cd;
-                        f_resist[static_cast<std::size_t>(i)] = drag + v.rolling_resistance_coeff * (v.mass_kg * apexbench::kGravityMps2 + df);
-                    }
-
-                    const std::array<ImVec4, 8> gear_colors = {
-                        state.palette.trace_fz_fl,
-                        state.palette.trace_fz_fr,
-                        state.palette.trace_fz_rl,
-                        state.palette.trace_fz_rr,
-                        state.palette.trace_alpha_f,
-                        state.palette.trace_alpha_r,
-                        state.palette.trace_lat,
-                        state.palette.trace_df
-                    };
-
-                    if (ImPlot::BeginPlot("Tractive force vs resistance##ve_force", ImVec2(-1.0f, 240.0f))) {
-                        ImPlot::SetupAxes("Speed [km/h]", "Force [N]");
-                        ImPlot::SetupLegend(ImPlotLocation_NorthEast);
-                        if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
-                            for (std::size_t g = 0; g < dt.gear_ratios.size(); ++g) {
-                                std::vector<double> g_spd;
-                                std::vector<double> g_frc;
-                                g_spd.reserve(kSamples);
-                                g_frc.reserve(kSamples);
-                                for (int i = 0; i < kSamples; ++i) {
-                                    const double spd = speeds_kph[static_cast<std::size_t>(i)] / 3.6;
-                                    const double f = apexbench::drivetrain_force_in_gear_N(dt, g, spd);
-                                    if (f > 0.0) {
-                                        g_spd.push_back(speeds_kph[static_cast<std::size_t>(i)]);
-                                        g_frc.push_back(f);
-                                    }
-                                }
-                                if (!g_spd.empty()) {
-                                    char lbl[16]{};
-                                    std::snprintf(lbl, sizeof(lbl), "G%zu", g + 1);
-                                    ImPlot::PlotLine(
-                                        lbl,
-                                        g_spd.data(),
-                                        g_frc.data(),
-                                        static_cast<int>(g_spd.size()),
-                                        line_spec(gear_colors[g % gear_colors.size()], 1.4f)
-                                    );
-                                }
-                            }
-                        }
-                        ImPlot::PlotLine(
-                            "Optimal envelope",
-                            speeds_kph.data(),
-                            f_env.data(),
-                            kSamples,
-                            line_spec(state.palette.trace_primary, 2.3f)
-                        );
-                        ImPlot::PlotLine(
-                            "Drag + Crr",
-                            speeds_kph.data(),
-                            f_resist.data(),
-                            kSamples,
-                            line_spec(state.palette.trace_drag, 2.0f)
-                        );
-                        ImPlot::EndPlot();
-                    }
+                    ImGui::EndTabBar();
                 }
             }
             ImGui::EndChild();
