@@ -14,6 +14,8 @@ function(apexbench_set_warnings target_name)
     endif()
 endfunction()
 
+find_package(Threads REQUIRED)
+
 add_library(apexbench_core STATIC
     src/drivetrain.cpp
     src/io.cpp
@@ -22,7 +24,13 @@ add_library(apexbench_core STATIC
     src/sector_analysis.cpp
     src/solver.cpp
     src/sweep.cpp
+    src/sweep_2d.cpp
     src/tire_model.cpp
+)
+
+target_link_libraries(apexbench_core
+    PUBLIC
+        Threads::Threads
 )
 
 target_include_directories(apexbench_core
@@ -159,6 +167,27 @@ if(BUILD_TESTING)
     add_test(
         NAME apexbench_sweep
         COMMAND apexbench_sweep_tests
+    )
+
+    add_executable(apexbench_sweep_2d_tests
+        tests/test_sweep_2d.cpp
+    )
+
+    target_link_libraries(apexbench_sweep_2d_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_sweep_2d_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_sweep_2d_tests)
+
+    add_test(
+        NAME apexbench_sweep_2d
+        COMMAND apexbench_sweep_2d_tests
     )
 
 endif()
