@@ -136,6 +136,9 @@ namespace apexbench {
         double idle_rpm = 0.0;
         double max_rpm = 0.0;
         double shift_rpm = 0.0;
+        double shift_time_s = 0.0;
+        double engine_inertia_kgm2 = 0.0;
+        double wheel_inertia_total_kgm2 = 0.0;
 
         DiffType diff_type = DiffType::Locked;
         double diff_torque_bias_ratio = 2.5;
@@ -145,6 +148,10 @@ namespace apexbench {
         double motor_efficiency = 0.92;
         double bsfc_g_per_kWh = 280.0;
         double fuel_density_kg_per_L = 0.745;
+        double battery_capacity_kWh = 0.0;
+        double initial_soc = 1.0;
+        double regen_max_power_W = 0.0;
+        double regen_efficiency = 0.80;
 
     };
 
@@ -156,6 +163,7 @@ namespace apexbench {
         double length_m = 0.0;
         double radius_m = 0.0;
         double grip_scale = 1.0;
+        double banking_deg = 0.0;
     };
 
     struct TrackConfig {
@@ -183,6 +191,7 @@ namespace apexbench {
         double y_m = 0.0;
         double heading_rad = 0.0;
         double grip_scale = 1.0;
+        double banking_rad = 0.0;
 
     };
 
@@ -237,6 +246,7 @@ namespace apexbench {
         double heading_rad = 0.0;
         double curvature_1pm = 0.0;
         double grip_scale = 1.0;
+        double banking_deg = 0.0;
 
 
         double v_apex_mps = 0.0;
@@ -326,6 +336,12 @@ namespace apexbench {
         double fuel_used_L = 0.0;
         double peak_rpm = 0.0;
         int max_gear_used = 0;
+        std::size_t shift_events = 0;
+        double total_shift_time_s = 0.0;
+        double regen_energy_kWh = 0.0;
+        double net_energy_kWh = 0.0;
+        double final_soc = 0.0;
+        double min_soc = 0.0;
     };
 
     struct SimulationResult {

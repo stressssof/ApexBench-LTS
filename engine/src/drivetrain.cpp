@@ -48,20 +48,58 @@ namespace apexbench {
             );
         }
 
+        if (!std::isfinite(vehicle.battery_capacity_kWh) || vehicle.battery_capacity_kWh < 0.0) {
+            throw std::runtime_error(context + ": battery_capacity_kWh debe ser >= 0");
+        }
+        if (!std::isfinite(vehicle.initial_soc) || vehicle.initial_soc < 0.0 || vehicle.initial_soc > 1.0) {
+            throw std::runtime_error(context + ": initial_soc debe estar en [0, 1]");
+        }
+        if (!std::isfinite(vehicle.regen_max_power_W) || vehicle.regen_max_power_W < 0.0) {
+            throw std::runtime_error(context + ": regen_max_power_W debe ser >= 0");
+        }
+        if (!std::isfinite(vehicle.regen_efficiency) || vehicle.regen_efficiency <= 0.0 || vehicle.regen_efficiency > 1.0) {
+            throw std::runtime_error(context + ": regen_efficiency debe estar en (0, 1]");
+        }
+
         if (vehicle.energy_mode == EnergyMode::Electric) {
             if (!std::isfinite(vehicle.motor_efficiency) || vehicle.motor_efficiency <= 0.0 || vehicle.motor_efficiency > 1.0) {
                 throw std::runtime_error(context + ": motor_efficiency debe estar en (0, 1]");
             }
-        } else if (vehicle.energy_mode == EnergyMode::Fuel) {
-            if (!std::isfinite(vehicle.bsfc_g_per_kWh) || vehicle.bsfc_g_per_kWh <= 0.0) {
-                throw std::runtime_error(context + ": bsfc_g_per_kWh debe ser mayor que 0");
+        } else {
+            if (vehicle.battery_capacity_kWh > 0.0 || vehicle.regen_max_power_W > 0.0) {
+                throw std::runtime_error(
+                    context + ": battery_capacity_kWh y regen_max_power_W > 0 requieren energy.mode = electric"
+                );
             }
-            if (!std::isfinite(vehicle.fuel_density_kg_per_L) || vehicle.fuel_density_kg_per_L <= 0.0) {
-                throw std::runtime_error(context + ": fuel_density_kg_per_L debe ser mayor que 0");
+            if (vehicle.energy_mode == EnergyMode::Fuel) {
+                if (!std::isfinite(vehicle.bsfc_g_per_kWh) || vehicle.bsfc_g_per_kWh <= 0.0) {
+                    throw std::runtime_error(context + ": bsfc_g_per_kWh debe ser mayor que 0");
+                }
+                if (!std::isfinite(vehicle.fuel_density_kg_per_L) || vehicle.fuel_density_kg_per_L <= 0.0) {
+                    throw std::runtime_error(context + ": fuel_density_kg_per_L debe ser mayor que 0");
+                }
             }
         }
 
+        if (!std::isfinite(vehicle.shift_time_s) || vehicle.shift_time_s < 0.0 || vehicle.shift_time_s > 2.0) {
+            throw std::runtime_error(context + ": shift_time_s debe estar en [0, 2.0] s");
+        }
+        if (!std::isfinite(vehicle.engine_inertia_kgm2) || vehicle.engine_inertia_kgm2 < 0.0) {
+            throw std::runtime_error(context + ": engine_inertia_kgm2 debe ser >= 0");
+        }
+        if (!std::isfinite(vehicle.wheel_inertia_total_kgm2) || vehicle.wheel_inertia_total_kgm2 < 0.0) {
+            throw std::runtime_error(context + ": wheel_inertia_total_kgm2 debe ser >= 0");
+        }
+        if (vehicle.wheel_inertia_total_kgm2 > 0.0 && (!std::isfinite(vehicle.wheel_radius_m) || vehicle.wheel_radius_m <= 0.0)) {
+            throw std::runtime_error(context + ": wheel_radius_m debe ser mayor que 0 cuando wheel_inertia_total_kgm2 > 0");
+        }
         if (vehicle.powertrain_mode != PowertrainMode::TorqueCurve) {
+            if (vehicle.shift_time_s > 0.0) {
+                throw std::runtime_error(context + ": shift_time_s > 0 requiere powertrain.mode = torque_curve");
+            }
+            if (vehicle.engine_inertia_kgm2 > 0.0) {
+                throw std::runtime_error(context + ": engine_inertia_kgm2 > 0 requiere powertrain.mode = torque_curve");
+            }
             return;
         }
 
@@ -115,6 +153,10 @@ namespace apexbench {
         m.mode = vehicle.powertrain_mode;
         m.drivetrain_efficiency = vehicle.drivetrain_efficiency;
         m.constant_wheel_power_W = vehicle.max_power_W * vehicle.drivetrain_efficiency;
+        m.wheel_radius_m = vehicle.wheel_radius_m;
+        m.shift_time_s = vehicle.shift_time_s;
+        m.engine_inertia_kgm2 = vehicle.engine_inertia_kgm2;
+        m.wheel_inertia_total_kgm2 = vehicle.wheel_inertia_total_kgm2;
 
         if (m.mode != PowertrainMode::TorqueCurve) {
             m.peak_power_W = vehicle.max_power_W;
@@ -251,6 +293,30 @@ namespace apexbench {
         const double torque_Nm = interpolate_torque_Nm(model.torque_curve, eval_rpm);
         const double total_ratio = ratio * model.final_drive;
         return (torque_Nm * total_ratio * model.drivetrain_efficiency) / model.wheel_radius_m;
+    }
+
+    double effective_mass_kg(
+        double base_mass_kg,
+        const DrivetrainModel& model,
+        int gear_1based,
+        bool include_engine_inertia
+    ) {
+        double m_eff = base_mass_kg;
+        if (model.wheel_radius_m <= 0.0) {
+            return m_eff;
+        }
+        const double inv_r2 = 1.0 / (model.wheel_radius_m * model.wheel_radius_m);
+        if (model.wheel_inertia_total_kgm2 > 0.0) {
+            m_eff += model.wheel_inertia_total_kgm2 * inv_r2;
+        }
+        if (include_engine_inertia && model.mode == PowertrainMode::TorqueCurve && model.engine_inertia_kgm2 > 0.0 && gear_1based >= 1) {
+            const std::size_t idx = static_cast<std::size_t>(gear_1based - 1);
+            if (idx < model.gear_ratios.size()) {
+                const double total_ratio = model.gear_ratios[idx] * model.final_drive;
+                m_eff += model.engine_inertia_kgm2 * total_ratio * total_ratio * inv_r2;
+            }
+        }
+        return m_eff;
     }
 
     DrivetrainEval evaluate_drivetrain(const DrivetrainModel& model, double speed_mps) {

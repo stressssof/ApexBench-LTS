@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <stdexcept>
 #include <string>
+#include <numbers>
 
 #include <nlohmann/json.hpp>
 
@@ -492,6 +493,9 @@ namespace apexbench {
         v.idle_rpm = optional_double(powertrain, "idle_rpm", 0.0, pt_ctx);
         v.max_rpm = optional_double(powertrain, "max_rpm", 0.0, pt_ctx);
         v.shift_rpm = optional_double(powertrain, "shift_rpm", 0.0, pt_ctx);
+        v.shift_time_s = optional_double(powertrain, "shift_time_s", 0.0, pt_ctx);
+        v.engine_inertia_kgm2 = optional_double(powertrain, "engine_inertia_kgm2", 0.0, pt_ctx);
+        v.wheel_inertia_total_kgm2 = optional_double(powertrain, "wheel_inertia_total_kgm2", 0.0, pt_ctx);
 
         if (powertrain.contains("torque_curve")) {
             if (!powertrain.at("torque_curve").is_array()) {
@@ -550,6 +554,10 @@ namespace apexbench {
             v.motor_efficiency = optional_double(en, "motor_efficiency", 0.92, e_ctx);
             v.bsfc_g_per_kWh = optional_double(en, "bsfc_g_per_kWh", 280.0, e_ctx);
             v.fuel_density_kg_per_L = optional_double(en, "fuel_density_kg_per_L", 0.745, e_ctx);
+            v.battery_capacity_kWh = optional_double(en, "battery_capacity_kWh", 0.0, e_ctx);
+            v.initial_soc = optional_double(en, "initial_soc", 1.0, e_ctx);
+            v.regen_max_power_W = optional_double(en, "regen_max_power_W", 0.0, e_ctx);
+            v.regen_efficiency = optional_double(en, "regen_efficiency", 0.80, e_ctx);
         }
 
         if (v.powertrain_mode == PowertrainMode::ConstantPower) {
@@ -660,17 +668,39 @@ namespace apexbench {
             powertrain["wheel_radius_m"] = vehicle.wheel_radius_m;
         }
 
+        if (vehicle.shift_time_s > 0.0) {
+            powertrain["shift_time_s"] = vehicle.shift_time_s;
+        }
+        if (vehicle.engine_inertia_kgm2 > 0.0) {
+            powertrain["engine_inertia_kgm2"] = vehicle.engine_inertia_kgm2;
+        }
+        if (vehicle.wheel_inertia_total_kgm2 > 0.0) {
+            powertrain["wheel_inertia_total_kgm2"] = vehicle.wheel_inertia_total_kgm2;
+        }
+
         powertrain["differential"] = OrderedJson{
             {"type", diff_type_to_string(vehicle.diff_type)},
             {"torque_bias_ratio", vehicle.diff_torque_bias_ratio},
             {"preload_Nm", vehicle.diff_preload_Nm}
         };
-        powertrain["energy"] = OrderedJson{
+        
+        OrderedJson energy_json = {
             {"mode", energy_mode_to_string(vehicle.energy_mode)},
             {"motor_efficiency", vehicle.motor_efficiency},
             {"bsfc_g_per_kWh", vehicle.bsfc_g_per_kWh},
             {"fuel_density_kg_per_L", vehicle.fuel_density_kg_per_L}
         };
+        if (vehicle.battery_capacity_kWh > 0.0) {
+            energy_json["battery_capacity_kWh"] = vehicle.battery_capacity_kWh;
+        }
+        if (std::abs(vehicle.initial_soc - 1.0) > 1e-12) {
+            energy_json["initial_soc"] = vehicle.initial_soc;
+        }
+        if (vehicle.regen_max_power_W > 0.0 || std::abs(vehicle.regen_efficiency - 0.80) > 1e-12) {
+            energy_json["regen_max_power_W"] = vehicle.regen_max_power_W;
+            energy_json["regen_efficiency"] = vehicle.regen_efficiency;
+        }
+        powertrain["energy"] = energy_json;
 
         OrderedJson root = {
             {"schema_version", vehicle.schema_version.empty() ? "1.0" : vehicle.schema_version},
@@ -740,12 +770,16 @@ namespace apexbench {
             seg.length_m = require_double(item, "length_m", seg_ctx);
             seg.radius_m = require_double(item, "radius_m", seg_ctx);
             seg.grip_scale = require_double(item, "grip_scale", seg_ctx);
+            seg.banking_deg = optional_double(item, "banking_deg", 0.0, seg_ctx);
 
             if (seg.length_m <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": length_m debe ser mayor que 0");
             }
             if (seg.grip_scale <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": grip_scale debe ser mayor que 0");
+            }
+            if (std::abs(seg.banking_deg) > 45.0) {
+                throw std::runtime_error(seg_ctx + ": banking_deg debe estar en [-45, 45] grados");
             }
             if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > 1e-12) {
                 throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
@@ -798,6 +832,7 @@ namespace apexbench {
                 pt.y_m = y;
                 pt.heading_rad = heading;
                 pt.grip_scale = seg.grip_scale;
+                pt.banking_rad = seg.banking_deg * (std::numbers::pi / 180.0);
                 geom.points.push_back(pt);
 
                 if (std::abs(curvature) < 1e-12) {
@@ -832,7 +867,7 @@ namespace apexbench {
             throw std::runtime_error("No se pudo crear el archivo CSV: " + path.string());
         }
 
-        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale\n";
+        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale,banking_rad\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TrackPoint& pt : geometry.points) {
@@ -844,7 +879,8 @@ namespace apexbench {
                 << pt.x_m << ','
                 << pt.y_m << ','
                 << pt.heading_rad << ','
-                << pt.grip_scale << '\n';
+                << pt.grip_scale << ',' 
+                << pt.banking_rad <<'\n';
         }
 
         out.flush();
@@ -871,7 +907,7 @@ namespace apexbench {
             << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
             << "aero_iterations,aero_converged,alpha_front_deg,alpha_rear_deg,"
             << "kappa_front,kappa_rear,understeer_angle_deg,tire_saturated,"
-            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh\n";
+            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh,banking_deg\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -930,7 +966,8 @@ namespace apexbench {
                 << s.rpm << ','
                 << s.gear << ','
                 << s.power_kW << ','
-                << s.energy_kWh << '\n';
+                << s.energy_kWh << ',' 
+                << s.banking_deg <<'\n';
         }
 
         out.flush();
@@ -1016,9 +1053,15 @@ namespace apexbench {
                 {"oversteer_limit_fraction", sim.oversteer_limit_fraction},
                 {"top_speed_fraction", sim.top_speed_fraction},
                 {"total_energy_kWh", sim.total_energy_kWh},
+                {"regen_energy_kWh", sim.regen_energy_kWh},
+                {"net_energy_kWh", sim.net_energy_kWh},
+                {"final_soc", sim.final_soc},
+                {"min_soc", sim.min_soc},
                 {"fuel_used_L", sim.fuel_used_L},
                 {"peak_rpm", sim.peak_rpm},
-                {"max_gear_used", sim.max_gear_used}
+                {"max_gear_used", sim.max_gear_used},
+                {"shift_events", sim.shift_events},
+                {"total_shift_time_s", sim.total_shift_time_s}
             }}
         };
 

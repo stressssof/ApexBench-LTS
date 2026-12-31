@@ -28,6 +28,9 @@ namespace apexbench {
         double idle_rpm = 0.0;
         double max_rpm = 0.0;
         double shift_rpm = 0.0;
+        double shift_time_s = 0.0;
+        double engine_inertia_kgm2 = 0.0;
+        double wheel_inertia_total_kgm2 = 0.0;
 
         std::size_t top_gear_index = 0;
         double redline_speed_mps = 0.0;
@@ -60,6 +63,13 @@ namespace apexbench {
         const DrivetrainModel& model,
         std::size_t gear_index,
         double speed_mps
+    );
+
+    double effective_mass_kg(
+        double base_mass_kg,
+        const DrivetrainModel& model,
+        int gear_1based,
+        bool include_engine_inertia = true
     );
 
     double compute_energy_step_kWh(

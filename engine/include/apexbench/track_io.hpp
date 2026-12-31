@@ -43,7 +43,8 @@ namespace apexbench {
         SegmentType type,
         double radius_m,
         double angle_deg,
-        double grip_scale = 1.0
+        double grip_scale = 1.0,
+        double banking_deg = 0.0
     );
 
     TrackStats compute_track_stats(const TrackConfig& track, double preview_ds_m = 1.0);
