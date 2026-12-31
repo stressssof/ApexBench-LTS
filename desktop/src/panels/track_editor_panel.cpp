@@ -302,6 +302,9 @@ namespace apex {
                         ImGui::TextColored(state.palette.muted_text, "Computed arc length: %.2f m", arc_len);
                     }
                     ImGui::InputDouble("New grip scale", &state.track_add_grip_scale, 0.05, 0.1, "%.2f");
+                    if (ImGui::InputDouble("New banking [deg]", &state.track_add_banking_deg, 1.0, 5.0, "%.1f")) {
+                        state.track_add_banking_deg = std::clamp(state.track_add_banking_deg, -45.0, 45.0);
+                    }
 
                     if (ImGui::Button("+ Append segment")) {
                         try {
@@ -310,19 +313,28 @@ namespace apex {
                             if (stype == apexbench::SegmentType::Straight) {
                                 if (!std::isfinite(state.track_add_length_m) || state.track_add_length_m <= 0.0) {
                                     throw std::runtime_error("Length must be > 0 m.");
-                                }
+                                } 
                                 if (!std::isfinite(state.track_add_grip_scale) || state.track_add_grip_scale <= 0.0) {
                                     throw std::runtime_error("Grip scale must be > 0.");
                                 }
-                                t.segments.push_back({seg_name, stype, state.track_add_length_m, 0.0, state.track_add_grip_scale});
+                                apexbench::TrackSegment seg{};
+                                seg.name = seg_name;
+                                seg.type = stype;
+                                seg.length_m = state.track_add_length_m;
+                                seg.radius_m = 0.0;
+                                seg.grip_scale = state.track_add_grip_scale;
+                                seg.banking_deg = state.track_add_banking_deg;
+                                t.segments.push_back(seg);
                             } else {
-                                t.segments.push_back(apexbench::make_arc_segment(
+                                apexbench::TrackSegment seg = apexbench::make_arc_segment(
                                     seg_name,
                                     stype,
                                     state.track_add_radius_m,
                                     state.track_add_angle_deg,
                                     state.track_add_grip_scale
-                                ));
+                                );
+                                seg.banking_deg = state.track_add_banking_deg;
+                                t.segments.push_back(seg);
                             }
                             changed = true;
                             set_track_status(state, "Appended " + seg_name + ".", false);
@@ -359,13 +371,14 @@ namespace apex {
                     int del_idx = -1;
 
                     const ImGuiTableFlags tbl_flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollX;
-                    if (ImGui::BeginTable("te_seg_tbl", 7, tbl_flags)) {
+                    if (ImGui::BeginTable("te_seg_tbl", 8, tbl_flags)) {
                         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 24.0f);
                         ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 128.0f);
                         ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 86.0f);
                         ImGui::TableSetupColumn("Len [m]", ImGuiTableColumnFlags_WidthFixed, 76.0f);
                         ImGui::TableSetupColumn("R [m]", ImGuiTableColumnFlags_WidthFixed, 70.0f);
                         ImGui::TableSetupColumn("Grip", ImGuiTableColumnFlags_WidthFixed, 60.0f);
+                        ImGui::TableSetupColumn("Bank [deg]", ImGuiTableColumnFlags_WidthFixed, 76.0f);
                         ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 108.0f);
                         ImGui::TableHeadersRow();
 
@@ -419,6 +432,16 @@ namespace apex {
                             changed |= ImGui::InputDouble("##sg", &seg.grip_scale, 0.0, 0.0, "%.2f");
 
                             ImGui::TableSetColumnIndex(6);
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::InputDouble("##sb", &seg.banking_deg, 0.0, 0.0, "%.1f")) {
+                                seg.banking_deg = std::clamp(seg.banking_deg, -45.0, 45.0);
+                                changed = true;
+                            }
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip("Peralte [-45, 45] deg");
+                            }
+
+                            ImGui::TableSetColumnIndex(7);
                             if (ImGui::SmallButton("^") && i > 0) {
                                 move_up = static_cast<int>(i);
                             }
@@ -434,7 +457,7 @@ namespace apex {
                             if (t.segments.size() > 1 && ImGui::SmallButton("x")) {
                                 del_idx = static_cast<int>(i);
                             }
-
+                            
                             ImGui::PopID();
                         }
                         ImGui::EndTable();

@@ -140,6 +140,16 @@ namespace apex {
                 if (art.vehicle.tire_model == apexbench::TireModelType::PacejkaCombined) {
                     row("Tire saturated", "%zu", sim.tire_saturated_events);
                 }
+                if (sim.shift_events > 0) {
+                    row("Gear shifts", "%zu (%.3f s)", sim.shift_events, sim.total_shift_time_s);
+                }
+                if (art.vehicle.energy_mode == apexbench::EnergyMode::Electric && (sim.regen_energy_kWh > 0.0 || art.vehicle.battery_capacity_kWh > 0.0)) {
+                    row("Energy gross/regen", "%.4f / %.4f kWh", sim.total_energy_kWh, sim.regen_energy_kWh);
+                    row("Energy net", "%.4f kWh", sim.net_energy_kWh);
+                    if (art.vehicle.battery_capacity_kWh > 0.0) {
+                        row("Battery SOC", "%.2f%% (min %.2f%%)", sim.final_soc * 100.0, sim.min_soc * 100.0);
+                    }
+                }
                 ImGui::EndTable();
             }
 
@@ -207,4 +217,4 @@ namespace apex {
         ImGui::End();
     }
 
-}  // namespace apex
+} 

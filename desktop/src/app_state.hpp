@@ -15,6 +15,7 @@
 #include "apexbench/track_import.hpp"
 #include "apexbench/sweep.hpp"
 #include "apexbench/sweep_2d.hpp"
+#include "apexbench/stint.hpp"
 #include "data_loader.hpp"
 #include "theme.hpp"
 
@@ -123,6 +124,30 @@ namespace apex {
         bool status_is_error = false;
     };
 
+    struct StintUiState {
+        bool use_editor_vehicle = false;
+        bool use_editor_track = false;
+        std::filesystem::path vehicle_path;
+        std::filesystem::path track_path;
+        int model_idx = 1;
+        double target_ds_m = 1.0;
+        int laps = 10;
+        double grip_drop_per_lap = 0.02;
+        double grip_drop_per_kWh = 0.0;
+        double min_grip_scale = 0.75;
+        bool update_fuel_mass = true;
+        double initial_fuel_L = 0.0;
+        double min_soc_cutoff = 0.15;
+        int chart_mode_idx = 0;
+        bool reset_plot_limits = true;
+        bool has_result = false;
+        bool tracked_soc = false;
+        bool is_fuel = false;
+        apexbench::StintResult result{};
+        std::string status;
+        bool status_is_error = false;
+    };
+
     struct AppState {
         SessionData session;
         std::string output_dir;
@@ -173,6 +198,7 @@ namespace apex {
         double track_add_radius_m = 15.0;
         double track_add_angle_deg = 90.0;
         double track_add_grip_scale = 1.0;
+        double track_add_banking_deg = 0.0;
         int track_add_type_idx = 0;       // 0 = Straight, 1 = Left, 2 = Right
         int track_preview_color_idx = 0;  // 0 = Type, 1 = Grip
         std::string track_editor_status;
@@ -181,5 +207,6 @@ namespace apex {
         SectorAnalysisUiState sector_ui{};
         SweepUiState sweep_ui{};
         Sweep2DUiState sweep2d_ui{};
+        StintUiState stint_ui{};
     };
 }

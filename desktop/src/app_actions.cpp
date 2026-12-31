@@ -188,4 +188,4 @@ namespace apex {
         state.solver_status_is_error = false;
     }
 
-}  // namespace apex
+}

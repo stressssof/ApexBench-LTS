@@ -79,14 +79,12 @@ add_executable(apexbench_desktop
     src/panels/gg_panel.cpp
     src/panels/channels_panel.cpp
     src/panels/tire_curves_panel.cpp
-    src/panels/tire_curves_panel.cpp
     src/panels/vehicle_editor_panel.cpp
-    src/panels/track_editor_panel.cpp
     src/panels/track_editor_panel.cpp
     src/panels/track_import_modal.cpp
     src/panels/sector_panel.cpp
-    src/panels/sector_panel.cpp
     src/panels/sweep_panel.cpp
+    src/panels/stint_panel.cpp
 )
 
 target_include_directories(apexbench_desktop
