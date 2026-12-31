@@ -26,6 +26,8 @@ add_library(apexbench_core STATIC
     src/sweep.cpp
     src/sweep_2d.cpp
     src/tire_model.cpp
+    src/stint.cpp
+
 )
 
 target_link_libraries(apexbench_core
@@ -251,6 +253,27 @@ if(BUILD_TESTING)
     add_test(
         NAME apexbench_banking
         COMMAND apexbench_banking_tests
+    )
+
+    add_executable(apexbench_regen_stint_tests
+        tests/test_regen_and_stint.cpp
+    )
+
+    target_link_libraries(apexbench_regen_stint_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_regen_stint_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_regen_stint_tests)
+
+    add_test(
+        NAME apexbench_regen_stint
+        COMMAND apexbench_regen_stint_tests
     )
 
 endif()

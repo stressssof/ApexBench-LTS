@@ -554,6 +554,10 @@ namespace apexbench {
             v.motor_efficiency = optional_double(en, "motor_efficiency", 0.92, e_ctx);
             v.bsfc_g_per_kWh = optional_double(en, "bsfc_g_per_kWh", 280.0, e_ctx);
             v.fuel_density_kg_per_L = optional_double(en, "fuel_density_kg_per_L", 0.745, e_ctx);
+            v.battery_capacity_kWh = optional_double(en, "battery_capacity_kWh", 0.0, e_ctx);
+            v.initial_soc = optional_double(en, "initial_soc", 1.0, e_ctx);
+            v.regen_max_power_W = optional_double(en, "regen_max_power_W", 0.0, e_ctx);
+            v.regen_efficiency = optional_double(en, "regen_efficiency", 0.80, e_ctx);
         }
 
         if (v.powertrain_mode == PowertrainMode::ConstantPower) {
@@ -679,12 +683,24 @@ namespace apexbench {
             {"torque_bias_ratio", vehicle.diff_torque_bias_ratio},
             {"preload_Nm", vehicle.diff_preload_Nm}
         };
-        powertrain["energy"] = OrderedJson{
+        
+        OrderedJson energy_json = {
             {"mode", energy_mode_to_string(vehicle.energy_mode)},
             {"motor_efficiency", vehicle.motor_efficiency},
             {"bsfc_g_per_kWh", vehicle.bsfc_g_per_kWh},
             {"fuel_density_kg_per_L", vehicle.fuel_density_kg_per_L}
         };
+        if (vehicle.battery_capacity_kWh > 0.0) {
+            energy_json["battery_capacity_kWh"] = vehicle.battery_capacity_kWh;
+        }
+        if (std::abs(vehicle.initial_soc - 1.0) > 1e-12) {
+            energy_json["initial_soc"] = vehicle.initial_soc;
+        }
+        if (vehicle.regen_max_power_W > 0.0 || std::abs(vehicle.regen_efficiency - 0.80) > 1e-12) {
+            energy_json["regen_max_power_W"] = vehicle.regen_max_power_W;
+            energy_json["regen_efficiency"] = vehicle.regen_efficiency;
+        }
+        powertrain["energy"] = energy_json;
 
         OrderedJson root = {
             {"schema_version", vehicle.schema_version.empty() ? "1.0" : vehicle.schema_version},
@@ -1037,6 +1053,10 @@ namespace apexbench {
                 {"oversteer_limit_fraction", sim.oversteer_limit_fraction},
                 {"top_speed_fraction", sim.top_speed_fraction},
                 {"total_energy_kWh", sim.total_energy_kWh},
+                {"regen_energy_kWh", sim.regen_energy_kWh},
+                {"net_energy_kWh", sim.net_energy_kWh},
+                {"final_soc", sim.final_soc},
+                {"min_soc", sim.min_soc},
                 {"fuel_used_L", sim.fuel_used_L},
                 {"peak_rpm", sim.peak_rpm},
                 {"max_gear_used", sim.max_gear_used},

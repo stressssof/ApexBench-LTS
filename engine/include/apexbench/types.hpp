@@ -148,6 +148,10 @@ namespace apexbench {
         double motor_efficiency = 0.92;
         double bsfc_g_per_kWh = 280.0;
         double fuel_density_kg_per_L = 0.745;
+        double battery_capacity_kWh = 0.0;
+        double initial_soc = 1.0;
+        double regen_max_power_W = 0.0;
+        double regen_efficiency = 0.80;
 
     };
 
@@ -334,6 +338,10 @@ namespace apexbench {
         int max_gear_used = 0;
         std::size_t shift_events = 0;
         double total_shift_time_s = 0.0;
+        double regen_energy_kWh = 0.0;
+        double net_energy_kWh = 0.0;
+        double final_soc = 0.0;
+        double min_soc = 0.0;
     };
 
     struct SimulationResult {

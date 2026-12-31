@@ -94,6 +94,10 @@ namespace apexbench {
             double motor_efficiency = 0.92;
             double bsfc_g_per_kWh = 280.0;
             double fuel_density_kg_per_L = 0.745;
+            double battery_capacity_kWh = 0.0;
+            double initial_soc = 1.0;
+            double regen_max_power_W = 0.0;
+            double regen_efficiency = 0.80;
 
         };
 
@@ -176,6 +180,10 @@ namespace apexbench {
             p.motor_efficiency = v.motor_efficiency;
             p.bsfc_g_per_kWh = v.bsfc_g_per_kWh;
             p.fuel_density_kg_per_L = v.fuel_density_kg_per_L;
+            p.battery_capacity_kWh = v.battery_capacity_kWh;
+            p.initial_soc = v.initial_soc;
+            p.regen_max_power_W = v.regen_max_power_W;
+            p.regen_efficiency = v.regen_efficiency;
             p.wheel_power_W = v.max_power_W * v.drivetrain_efficiency;
             p.max_speed_mps = (v.powertrain_mode == PowertrainMode::TorqueCurve)
                 ? std::min(v.max_speed_mps, p.drivetrain.redline_speed_mps)
@@ -1328,6 +1336,11 @@ namespace apexbench {
         double top_speed_dist_m = 0.0;
         double cumulative_energy_kWh = 0.0;
         double cumulative_fuel_L = 0.0;
+        double cumulative_regen_kWh = 0.0;
+        const bool track_soc = (p.energy_mode == EnergyMode::Electric && p.battery_capacity_kWh > 0.0);
+        double current_soc = track_soc ? p.initial_soc : 0.0;
+        double min_soc = current_soc;
+        const double regen_axle_share = (p.drive_layout == DriveLayout::Rwd) ? (1.0 - p.brake_bias_front) : (p.drive_layout == DriveLayout::Fwd) ? p.brake_bias_front : 1.0;
 
         SimulationSummary summary{};
         summary.solver_model = use_lt ? "load_transfer_3pass" : "point_mass_3pass";
@@ -1569,13 +1582,37 @@ namespace apexbench {
             if (has_interval && fx_drive_N > 0.0 && pt.ds_m > 0.0) {
                 const double shaft_kWh = ((fx_drive_N * pt.ds_m) / p.drivetrain_efficiency) / 3.6e6;
                 if (p.energy_mode == EnergyMode::Electric) {
-                    cumulative_energy_kWh += shaft_kWh / p.motor_efficiency;
+                    const double consumed_kWh = shaft_kWh / p.motor_efficiency;
+                    cumulative_energy_kWh += consumed_kWh;
+                    if (track_soc) {
+                        current_soc = std::clamp(
+                            current_soc - consumed_kWh / p.battery_capacity_kWh,
+                            0.0,
+                            1.0
+                        );
+                        min_soc = std::min(min_soc, current_soc);
+                    }
                 } else if (p.energy_mode == EnergyMode::Fuel) {
                     cumulative_energy_kWh += shaft_kWh;
                     cumulative_fuel_L += (shaft_kWh * p.bsfc_g_per_kWh) / (1000.0 * p.fuel_density_kg_per_L);
                 } else {
                     cumulative_energy_kWh += shaft_kWh;
                 }
+            } else if (has_interval && p.energy_mode == EnergyMode::Electric && p.regen_max_power_W > 0.0 && !is_shifting && fx_tire_N < -1.0 && pt.ds_m > 0.0 && dt_s > 0.0) {
+                const double wheel_regen_J = (-fx_tire_N) * regen_axle_share * pt.ds_m;
+                const double batt_regen_raw_J = wheel_regen_J * p.drivetrain_efficiency * p.regen_efficiency;
+                const double batt_regen_cap_J = p.regen_max_power_W * dt_s;
+                double regen_kWh = std::min(batt_regen_raw_J, batt_regen_cap_J) / 3.6e6;
+                if (track_soc) {
+                    const double headroom_kWh = std::max(0.0, (1.0 - current_soc) * p.battery_capacity_kWh);
+                    regen_kWh = std::min(regen_kWh, headroom_kWh);
+                    current_soc = std::clamp(
+                        current_soc + regen_kWh / p.battery_capacity_kWh,
+                        0.0,
+                        1.0
+                    );
+                }
+                cumulative_regen_kWh += regen_kWh;
             }
             sample.energy_kWh = cumulative_energy_kWh;
             sample.brake = brake;
@@ -1661,6 +1698,10 @@ namespace apexbench {
         }
 
         summary.total_energy_kWh = cumulative_energy_kWh;
+        summary.regen_energy_kWh = cumulative_regen_kWh;
+        summary.net_energy_kWh = cumulative_energy_kWh - cumulative_regen_kWh;
+        summary.final_soc = current_soc;
+        summary.min_soc = min_soc;
         summary.fuel_used_L = cumulative_fuel_L;
         result.summary = summary;
         return result;
