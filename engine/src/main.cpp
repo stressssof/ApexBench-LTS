@@ -106,7 +106,8 @@ namespace {
             << "  sweep     Barrido parametrico 1D (--help para opciones)\n"
             << "  sweep2d   Barrido 2D multihilo + Pareto (--help para opciones)\n"
             << "  sector    Analisis y comparacion por sectores (--help para opciones)\n"
-            << "  import    Importar XY CSV / GPS CSV / GPX a JSON (--help para opciones)\n";
+            << "  import    Importar XY CSV / GPS CSV / GPX a JSON (--help para opciones)\n"
+            << "  stint     Simulacion multi-vuelta con degradacion y SOC (--help para opciones)\n";
 
     }
 
@@ -128,6 +129,9 @@ int main(int argc, char* argv[]) {
             }
             if (cmd == "import") {
                 return apexbench::cli::run_import_cli(argc, argv);
+            }
+            if (cmd == "stint") {
+                return apexbench::cli::run_stint_cli(argc, argv);
             }
         }
 
@@ -182,6 +186,23 @@ int main(int argc, char* argv[]) {
                       << " deg / |aR| " << sim.max_abs_alpha_rear_deg
                       << " deg / |k| " << sim.max_abs_kappa
                       << " (sat: " << sim.tire_saturated_events << " nodos)\n";
+        }
+        if (sim.shift_events > 0) {
+            std::cout << "Cambios marcha: " << sim.shift_events
+                      << " (corte total: " << std::setprecision(3) << sim.total_shift_time_s << " s)\n"
+                      << std::setprecision(2);
+        }
+        if (vehicle.energy_mode == apexbench::EnergyMode::Electric && (sim.regen_energy_kWh > 0.0 || vehicle.battery_capacity_kWh > 0.0)) {
+            std::cout << std::setprecision(4)
+                      << "Energia EV    : bruta " << sim.total_energy_kWh
+                      << " kWh / regen " << sim.regen_energy_kWh
+                      << " kWh / neta " << sim.net_energy_kWh << " kWh";
+            if (vehicle.battery_capacity_kWh > 0.0) {
+                std::cout << std::setprecision(2)
+                          << "  (SOC " << (sim.final_soc * 100.0)
+                          << " %, min " << (sim.min_soc * 100.0) << " %)";
+            }
+            std::cout << '\n';
         }
         std::cout << "Telemetria    : " << opts.out_telemetry.string() << '\n';
         std::cout << "Resumen JSON  : " << opts.out_json.string() << '\n';

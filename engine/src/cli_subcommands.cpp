@@ -15,6 +15,7 @@
 #include "apexbench/io.hpp"
 #include "apexbench/sector_analysis.hpp"
 #include "apexbench/solver.hpp"
+#include "apexbench/stint.hpp"
 #include "apexbench/sweep.hpp"
 #include "apexbench/sweep_2d.hpp"
 #include "apexbench/track_import.hpp"
@@ -181,6 +182,26 @@ namespace apexbench::cli {
                 << "  --out <ruta>        CSV de salida (default: output/sweep_1d.csv)\n"
                 << "  --list-params       Lista todos los ids de parametros soportados\n"
                 << "  --help, -h          Muestra esta ayuda\n";
+        }
+
+        void print_stint_help() {
+            std::cout
+                << "Uso:\n"
+                << "  apexbench_engine stint [opciones]\n\n"
+                << "Opciones:\n"
+                << "  --vehicle <ruta>       JSON del vehiculo (default: data/vehicles/fsae_baseline.json)\n"
+                << "  --track <ruta>         JSON del circuito (default: data/tracks/oval_test.json)\n"
+                << "  --model <nombre>       point_mass | load_transfer (default: load_transfer)\n"
+                << "  --ds <metros>          Paso de discretizacion (default: 1.0)\n"
+                << "  --laps <n>             Numero de vueltas >= 1 (default: 5)\n"
+                << "  --grip-drop-lap <val>  Caida de agarre por vuelta en [0, 0.25) (default: 0.0)\n"
+                << "  --grip-drop-kwh <val>  Caida de agarre por kWh acumulado >= 0 (default: 0.0)\n"
+                << "  --min-grip <val>       Piso de agarre en (0, 1] (default: 0.70)\n"
+                << "  --initial-fuel <L>     Combustible inicial (0 = sin limite, default: 0.0)\n"
+                << "  --no-fuel-mass         No reducir masa por consumo de combustible\n"
+                << "  --min-soc <val>        Corte de bateria EV en [0, 1) (default: 0.0)\n"
+                << "  --out <ruta>           CSV de salida (default: output/stint.csv)\n"
+                << "  --help, -h             Muestra esta ayuda\n";
         }
 
         void print_sweep2d_help() {
@@ -638,6 +659,104 @@ namespace apexbench::cli {
             std::cout << "[WARN] " << w << '\n';
         }
         std::cout << "JSON       : " << out_json.string() << '\n';
+        return 0;
+    }
+
+    int run_stint_cli(int argc, char* argv[]) {
+        std::filesystem::path vehicle_path = "data/vehicles/fsae_baseline.json";
+        std::filesystem::path track_path = "data/tracks/oval_test.json";
+        std::filesystem::path out_csv = "output/stint.csv";
+        StintConfig cfg{};
+
+        for (int i = 2; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--help" || arg == "-h") {
+                print_stint_help();
+                return 0;
+            }
+            if (arg == "--no-fuel-mass") {
+                cfg.update_fuel_mass = false;
+                continue;
+            }
+            const std::string val = require_value(i, argc, argv, arg);
+            if (arg == "--vehicle") {
+                vehicle_path = val;
+            } else if (arg == "--track") {
+                track_path = val;
+            } else if (arg == "--model") {
+                cfg.model = parse_model(val);
+            } else if (arg == "--ds") {
+                cfg.target_ds_m = parse_positive_double(val, arg);
+            } else if (arg == "--laps") {
+                cfg.laps = parse_size_t(val, arg);
+            } else if (arg == "--grip-drop-lap") {
+                cfg.grip_drop_per_lap = parse_double(val, arg);
+            } else if (arg == "--grip-drop-kwh") {
+                cfg.grip_drop_per_kWh = parse_double(val, arg);
+            } else if (arg == "--min-grip") {
+                cfg.min_grip_scale = parse_double(val, arg);
+            } else if (arg == "--initial-fuel") {
+                cfg.initial_fuel_L = parse_double(val, arg);
+            } else if (arg == "--min-soc") {
+                cfg.min_soc_cutoff = parse_double(val, arg);
+            } else if (arg == "--out") {
+                out_csv = val;
+            } else {
+                throw std::runtime_error("Opcion desconocida en stint: " + arg);
+            }
+        }
+
+        const VehicleConfig vehicle = load_vehicle_json(vehicle_path);
+        const TrackConfig track = load_track_json(track_path);
+        const StintResult res = run_stint(vehicle, track, cfg);
+        ensure_parent_dir(out_csv);
+        export_stint_csv(out_csv, res);
+
+        const bool track_soc = (vehicle.energy_mode == EnergyMode::Electric && vehicle.battery_capacity_kWh > 0.0);
+
+        std::cout << "=== ApexBench-LTS Stint Simulation ===\n";
+        std::cout << "Vehiculo    : " << res.vehicle_name << '\n';
+        std::cout << "Circuito    : " << res.track_name << '\n';
+        std::cout << "Vueltas     : " << res.completed_laps << " / " << cfg.laps;
+        if (res.stopped_low_soc) {
+            std::cout << "  [DETENIDO: LOW SOC]";
+        } else if (res.stopped_out_of_fuel) {
+            std::cout << "  [DETENIDO: SIN COMBUSTIBLE]";
+        }
+        std::cout << '\n';
+
+        std::cout << std::fixed;
+        for (const StintLapResult& r : res.laps) {
+            std::cout << "  [L" << std::setw(2) << r.lap_index << "]"
+                      << "  grip=" << std::setprecision(3) << r.grip_multiplier
+                      << "  m=" << std::setprecision(1) << r.start_mass_kg << " kg"
+                      << "  t=" << std::setprecision(3) << r.lap_time_s << " s"
+                      << " (" << std::showpos << r.delta_to_lap1_s << std::noshowpos << " s)"
+                      << "  E_net=" << std::setprecision(4) << r.net_energy_kWh << " kWh";
+            if (track_soc) {
+                std::cout << "  SOC=" << std::setprecision(1) << (r.end_soc * 100.0) << "%";
+            } else if (r.fuel_used_L > 0.0) {
+                std::cout << "  fuel=" << std::setprecision(3) << r.fuel_used_L << " L";
+            }
+            std::cout << '\n';
+        }
+
+        std::cout << "Tiempo total: " << std::setprecision(3) << res.total_time_s << " s"
+                  << "  (" << std::setprecision(1) << res.total_distance_m << " m)"
+                  << "  Degrad.: " << std::showpos << std::setprecision(3)
+                  << res.lap_time_degradation_s << std::noshowpos << " s\n";
+        std::cout << "Energia     : bruta " << std::setprecision(4) << res.total_energy_kWh
+                  << " kWh / regen " << res.total_regen_kWh
+                  << " kWh / neta " << res.total_net_energy_kWh << " kWh\n";
+        if (track_soc) {
+            std::cout << "Bateria SOC : final " << std::setprecision(2) << (res.final_soc * 100.0)
+                      << " %  (min " << (res.min_soc * 100.0) << " %)\n";
+        }
+        if (res.total_fuel_L > 0.0) {
+            std::cout << "Combustible : " << std::setprecision(3) << res.total_fuel_L
+                      << " L  (masa final: " << std::setprecision(2) << res.final_mass_kg << " kg)\n";
+        }
+        std::cout << "CSV         : " << out_csv.string() << '\n';
         return 0;
     }
 }

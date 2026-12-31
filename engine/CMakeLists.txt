@@ -276,4 +276,42 @@ if(BUILD_TESTING)
         COMMAND apexbench_regen_stint_tests
     )
 
+    add_test(
+        NAME apexbench_cli_stint_help
+        COMMAND apexbench_engine stint --help
+    )
+
+    add_test(
+        NAME apexbench_cli_stint_smoke
+        COMMAND apexbench_engine stint
+            --vehicle "${CMAKE_CURRENT_SOURCE_DIR}/data/vehicles/fsae_baseline.json"
+            --track "${CMAKE_CURRENT_SOURCE_DIR}/data/tracks/oval_test.json"
+            --model load_transfer
+            --laps 3
+            --grip-drop-lap 0.03
+            --min-grip 0.80
+            --out "${CMAKE_CURRENT_BINARY_DIR}/cli_smoke/stint.csv"
+    )
+
+    add_executable(apexbench_transient_drivetrain_tests
+        tests/test_transient_drivetrain.cpp
+    )
+
+    target_link_libraries(apexbench_transient_drivetrain_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_transient_drivetrain_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_transient_drivetrain_tests)
+
+    add_test(
+        NAME apexbench_transient_drivetrain
+        COMMAND apexbench_transient_drivetrain_tests
+    )
+
 endif()
