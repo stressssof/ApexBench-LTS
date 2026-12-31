@@ -391,13 +391,13 @@ namespace {
 
         std::string header;
         std::getline(in, header);
-        expect_true(count_csv_fields(header) == 57, "Cabecera telemetry.csv debe tener 57 columnas");
+        expect_true(count_csv_fields(header) == 59, "Cabecera telemetry.csv debe tener 59 columnas");
 
         std::size_t data_rows = 0;
         std::string row;
         while (std::getline(in, row)) {
             if (!row.empty()) {
-                expect_true(count_csv_fields(row) == 57, "Cada fila CSV debe tener 57 columnas");
+                expect_true(count_csv_fields(row) == 59, "Cada fila CSV debe tener 59 columnas");
                 ++data_rows;
             }
         }

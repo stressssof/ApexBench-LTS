@@ -771,6 +771,7 @@ namespace apexbench {
             seg.radius_m = require_double(item, "radius_m", seg_ctx);
             seg.grip_scale = require_double(item, "grip_scale", seg_ctx);
             seg.banking_deg = optional_double(item, "banking_deg", 0.0, seg_ctx);
+            seg.grade_deg = optional_double(item, "grade_deg", 0.0, seg_ctx);
 
             if (seg.length_m <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": length_m debe ser mayor que 0");
@@ -780,6 +781,9 @@ namespace apexbench {
             }
             if (std::abs(seg.banking_deg) > 45.0) {
                 throw std::runtime_error(seg_ctx + ": banking_deg debe estar en [-45, 45] grados");
+            }
+            if (!std::isfinite(seg.grade_deg) || std::abs(seg.grade_deg) > 30.0) {
+                throw std::runtime_error(seg_ctx + ": grade_deg debe ser finito y estar en [-30, 30] grados");
             }
             if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > 1e-12) {
                 throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
@@ -805,6 +809,7 @@ namespace apexbench {
         double x = 0.0;
         double y = 0.0;
         double heading = 0.0;
+        double elevation = 0.0;
 
         for (std::size_t seg_idx = 0; seg_idx < track.segments.size(); ++seg_idx) {
             const TrackSegment& seg = track.segments.at(seg_idx);
@@ -833,6 +838,8 @@ namespace apexbench {
                 pt.heading_rad = heading;
                 pt.grip_scale = seg.grip_scale;
                 pt.banking_rad = seg.banking_deg * (std::numbers::pi / 180.0);
+                pt.grade_rad = seg.grade_deg * (std::numbers::pi / 180.0);
+                pt.elevation_m = elevation;
                 geom.points.push_back(pt);
 
                 if (std::abs(curvature) < 1e-12) {
@@ -845,6 +852,7 @@ namespace apexbench {
                     y -= signed_radius * (std::cos(heading + dtheta) - std::cos(heading));
                     heading += dtheta;
                 }
+                elevation += ds * std::sin(pt.grade_rad);
                 s += ds;
             }
         }
@@ -854,6 +862,7 @@ namespace apexbench {
         geom.end_y_m = y;
         geom.end_heading_rad = heading;
         geom.closure_error_m = std::hypot(x, y);
+        geom.end_elevation_m = elevation;
         return geom;
     }
 
@@ -867,7 +876,7 @@ namespace apexbench {
             throw std::runtime_error("No se pudo crear el archivo CSV: " + path.string());
         }
 
-        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale,banking_rad\n";
+        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale,banking_rad,grade_rad,elevation_m\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TrackPoint& pt : geometry.points) {
@@ -880,7 +889,9 @@ namespace apexbench {
                 << pt.y_m << ','
                 << pt.heading_rad << ','
                 << pt.grip_scale << ',' 
-                << pt.banking_rad <<'\n';
+                << pt.banking_rad <<','
+                << pt.grade_rad << ','
+                << pt.elevation_m << '\n';
         }
 
         out.flush();
@@ -907,7 +918,7 @@ namespace apexbench {
             << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
             << "aero_iterations,aero_converged,alpha_front_deg,alpha_rear_deg,"
             << "kappa_front,kappa_rear,understeer_angle_deg,tire_saturated,"
-            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh,banking_deg\n";
+            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh,banking_deg,grade_deg,elevation_m\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -967,7 +978,9 @@ namespace apexbench {
                 << s.gear << ','
                 << s.power_kW << ','
                 << s.energy_kWh << ',' 
-                << s.banking_deg <<'\n';
+                << s.banking_deg <<','
+                << s.grade_deg << ','
+                << s.elevation_m << '\n';
         }
 
         out.flush();

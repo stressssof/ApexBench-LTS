@@ -164,6 +164,7 @@ namespace apexbench {
         double radius_m = 0.0;
         double grip_scale = 1.0;
         double banking_deg = 0.0;
+        double grade_deg = 0.0;
     };
 
     struct TrackConfig {
@@ -192,7 +193,8 @@ namespace apexbench {
         double heading_rad = 0.0;
         double grip_scale = 1.0;
         double banking_rad = 0.0;
-
+        double grade_rad = 0.0;
+        double elevation_m = 0.0;
     };
 
     struct TrackGeometry {
@@ -204,7 +206,7 @@ namespace apexbench {
         double end_y_m = 0.0;
         double end_heading_rad = 0.0;
         double closure_error_m = 0.0;
-
+        double end_elevation_m = 0.0;
     };
 
     struct WheelLoads {
@@ -247,7 +249,8 @@ namespace apexbench {
         double curvature_1pm = 0.0;
         double grip_scale = 1.0;
         double banking_deg = 0.0;
-
+        double grade_deg = 0.0;
+        double elevation_m = 0.0;
 
         double v_apex_mps = 0.0;
         double v_fwd_mps = 0.0;

@@ -12,7 +12,8 @@ namespace apexbench {
         double ax_mps2,
         double ay_mps2,
         double banking_rad = 0.0,
-        double abs_curvature = 0.0
+        double abs_curvature = 0.0,
+        double grade_rad = 0.0
 
     );
 

@@ -314,4 +314,25 @@ if(BUILD_TESTING)
         COMMAND apexbench_transient_drivetrain_tests
     )
 
+    add_executable(apexbench_grade_tests
+        tests/test_grade.cpp
+    )
+
+    target_link_libraries(apexbench_grade_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_grade_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_grade_tests)
+
+    add_test(
+        NAME apexbench_grade
+        COMMAND apexbench_grade_tests
+    )
+
 endif()

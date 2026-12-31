@@ -69,6 +69,9 @@ namespace apexbench {
             if (!std::isfinite(seg.banking_deg) || std::abs(seg.banking_deg) > 45.0) {
                 throw std::runtime_error(seg_ctx + ": banking_deg debe ser finito y estar en [-45, 45] grados");
             }
+            if (!std::isfinite(seg.grade_deg) || std::abs(seg.grade_deg) > 30.0) {
+                throw std::runtime_error(seg_ctx + ": grade_deg debe ser finito y estar en [-30, 30] grados");
+            }
             if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > kZeroRadiusEps) {
                 throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
             }
@@ -100,6 +103,9 @@ namespace apexbench {
             if (std::abs(seg.banking_deg) > 1e-12) {
                 seg_obj["banking_deg"] = seg.banking_deg;
             }
+            if (std::abs(seg.grade_deg) > 1e-12) {
+                seg_obj["grade_deg"] = seg.grade_deg;
+            }
             segments_json.push_back(std::move(seg_obj));
         }
 
@@ -128,7 +134,8 @@ namespace apexbench {
         double radius_m,
         double angle_deg,
         double grip_scale,
-        double banking_deg
+        double banking_deg,
+        double grade_deg
     ) {
         if (type == SegmentType::Straight) {
             throw std::runtime_error("make_arc_segment solo aplica a left_corner o right_corner");
@@ -153,6 +160,7 @@ namespace apexbench {
         seg.length_m = radius_m * angle_deg * kDegToRad;
         seg.grip_scale = grip_scale;
         seg.banking_deg = banking_deg;
+        seg.grade_deg = grade_deg;
         return seg;
     }
 
