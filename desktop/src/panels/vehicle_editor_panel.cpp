@@ -1086,12 +1086,35 @@ namespace apex {
                             changed = true;
                         }
                         changed |= input_double_clamped("Wheel radius [m]", v.wheel_radius_m, 0.005, 0.02, "%.4f");
+                        ImGui::BeginDisabled(v.wheel_radius_m <= 0.0);  
+                        if (input_double_clamped("Wheel inertia [kg*m^2]", v.wheel_inertia_total_kgm2, 0.05, 0.2, "%.3f")) {
+                            v.wheel_inertia_total_kgm2 = std::max(0.0, v.wheel_inertia_total_kgm2);
+                            changed = true;
+                        }
+                        ImGui::EndDisabled();
+                        if (v.wheel_radius_m <= 0.0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                            ImGui::SetTooltip("Requiere Wheel radius > 0 m");
+                        }
                     } else {
                         changed |= input_double_clamped("Wheel radius [m]", v.wheel_radius_m, 0.005, 0.02, "%.4f");
                         changed |= input_double_clamped("Final drive", v.final_drive, 0.05, 0.25, "%.3f");
                         changed |= input_double_clamped("Idle RPM", v.idle_rpm, 100.0, 500.0, "%.0f");
                         changed |= input_double_clamped("Max RPM", v.max_rpm, 100.0, 500.0, "%.0f");
                         changed |= input_double_clamped("Shift RPM (0=opt)", v.shift_rpm, 100.0, 500.0, "%.0f");
+                        if (input_double_clamped("Shift time [s]", v.shift_time_s, 0.01, 0.05, "%.3f")) {
+                            v.shift_time_s = std::clamp(v.shift_time_s, 0.0, 2.0);
+                            changed = true;
+                        }
+                        if (input_double_clamped("Engine inertia [kg*m^2]", v.engine_inertia_kgm2, 0.005, 0.02, "%.4f")) {
+                            v.engine_inertia_kgm2 = std::max(0.0, v.engine_inertia_kgm2);
+                            changed = true;
+                        }
+                        ImGui::BeginDisabled(v.wheel_radius_m <= 0.0);
+                        if (input_double_clamped("Wheel inertia [kg*m^2]", v.wheel_inertia_total_kgm2, 0.05, 0.2, "%.3f")) {
+                            v.wheel_inertia_total_kgm2 = std::max(0.0, v.wheel_inertia_total_kgm2);
+                            changed = true;
+                        }
+                        ImGui::EndDisabled();
 
                         ImGui::Spacing();
                         ImGui::TextColored(state.palette.muted_text, "Gear ratios");
@@ -1217,6 +1240,27 @@ namespace apex {
                     }
                     if (v.energy_mode == apexbench::EnergyMode::Electric) {
                         changed |= input_double_clamped("Motor eff.", v.motor_efficiency, 0.01, 0.05, "%.3f");
+                        if (input_double_clamped("Battery [kWh]", v.battery_capacity_kWh, 0.5, 2.0, "%.2f")) {
+                            v.battery_capacity_kWh = std::max(0.0, v.battery_capacity_kWh);
+                            changed = true;
+                        }
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("0 = bateria ilimitada (sin seguimiento de SOC)");
+                        }
+                        double regen_kw = v.regen_max_power_W / 1000.0;
+                        if (input_double_clamped("Regen max [kW]", regen_kw, 1.0, 5.0, "%.2f")) {
+                            v.regen_max_power_W = std::max(0.0, regen_kw) * 1000.0;
+                            changed = true;
+                        }
+                        if (input_double_clamped("Regen eff.", v.regen_efficiency, 0.02, 0.05, "%.3f")) {
+                            v.regen_efficiency = std::clamp(v.regen_efficiency, 0.0, 1.0);
+                            changed = true;
+                        }
+                        double soc_pct = v.initial_soc * 100.0;
+                        if (input_double_clamped("Initial SOC [%]", soc_pct, 1.0, 5.0, "%.1f")) {
+                            v.initial_soc = std::clamp(soc_pct, 0.0, 100.0) / 100.0;
+                            changed = true;
+                        }
                     } else if (v.energy_mode == apexbench::EnergyMode::Fuel) {
                         changed |= input_double_clamped("BSFC [g/kWh]", v.bsfc_g_per_kWh, 5.0, 20.0, "%.1f");
                         changed |= input_double_clamped("Fuel density [kg/L]", v.fuel_density_kg_per_L, 0.005, 0.02, "%.3f");

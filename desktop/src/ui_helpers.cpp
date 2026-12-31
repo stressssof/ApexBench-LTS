@@ -8,6 +8,7 @@ namespace apex {
         if (phase == "accelerating") return pal.phase_accel;
         if (phase == "braking") return pal.phase_brake;
         if (phase == "top_speed") return pal.phase_top_speed;
+        if (phase == "shifting") return ImVec4(0.95f, 0.68f, 0.14f, 1.0f);
         return pal.phase_corner;
     }
 
@@ -15,6 +16,7 @@ namespace apex {
         if (phase == "accelerating") return "Accel";
         if (phase == "braking") return "Brake";
         if (phase == "top_speed") return "Top speed";
+        if (phase == "shifting") return "Shifting";
         return "Corner limit";
     }
 
@@ -63,4 +65,4 @@ namespace apex {
         return spec;
     }
 
-}  // namespace apex
+} 

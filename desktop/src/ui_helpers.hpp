@@ -65,8 +65,5 @@ namespace apex {
         }
     }
 
-    ImVec4 phase_color(const std::string& phase, const Palette& pal);
     const char* phase_label(const std::string& phase);
-    void draw_swatch(const char* label, const ImVec4& col);
-    
 }

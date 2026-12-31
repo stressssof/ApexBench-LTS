@@ -17,5 +17,6 @@ namespace apex {
     void render_track_editor_window(AppState& state);
     void render_sector_analysis_window(AppState& state);
     void render_sweep_window(AppState& state);
+    void render_stint_window(AppState& state);
 }
 
