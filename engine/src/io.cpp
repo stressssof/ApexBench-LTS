@@ -493,6 +493,9 @@ namespace apexbench {
         v.idle_rpm = optional_double(powertrain, "idle_rpm", 0.0, pt_ctx);
         v.max_rpm = optional_double(powertrain, "max_rpm", 0.0, pt_ctx);
         v.shift_rpm = optional_double(powertrain, "shift_rpm", 0.0, pt_ctx);
+        v.shift_time_s = optional_double(powertrain, "shift_time_s", 0.0, pt_ctx);
+        v.engine_inertia_kgm2 = optional_double(powertrain, "engine_inertia_kgm2", 0.0, pt_ctx);
+        v.wheel_inertia_total_kgm2 = optional_double(powertrain, "wheel_inertia_total_kgm2", 0.0, pt_ctx);
 
         if (powertrain.contains("torque_curve")) {
             if (!powertrain.at("torque_curve").is_array()) {
@@ -659,6 +662,16 @@ namespace apexbench {
             powertrain["shift_rpm"] = vehicle.shift_rpm;
         } else if (vehicle.wheel_radius_m > 0.0) {
             powertrain["wheel_radius_m"] = vehicle.wheel_radius_m;
+        }
+
+        if (vehicle.shift_time_s > 0.0) {
+            powertrain["shift_time_s"] = vehicle.shift_time_s;
+        }
+        if (vehicle.engine_inertia_kgm2 > 0.0) {
+            powertrain["engine_inertia_kgm2"] = vehicle.engine_inertia_kgm2;
+        }
+        if (vehicle.wheel_inertia_total_kgm2 > 0.0) {
+            powertrain["wheel_inertia_total_kgm2"] = vehicle.wheel_inertia_total_kgm2;
         }
 
         powertrain["differential"] = OrderedJson{
@@ -1026,7 +1039,9 @@ namespace apexbench {
                 {"total_energy_kWh", sim.total_energy_kWh},
                 {"fuel_used_L", sim.fuel_used_L},
                 {"peak_rpm", sim.peak_rpm},
-                {"max_gear_used", sim.max_gear_used}
+                {"max_gear_used", sim.max_gear_used},
+                {"shift_events", sim.shift_events},
+                {"total_shift_time_s", sim.total_shift_time_s}
             }}
         };
 

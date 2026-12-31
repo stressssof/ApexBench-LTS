@@ -136,6 +136,9 @@ namespace apexbench {
         double idle_rpm = 0.0;
         double max_rpm = 0.0;
         double shift_rpm = 0.0;
+        double shift_time_s = 0.0;
+        double engine_inertia_kgm2 = 0.0;
+        double wheel_inertia_total_kgm2 = 0.0;
 
         DiffType diff_type = DiffType::Locked;
         double diff_torque_bias_ratio = 2.5;
@@ -329,6 +332,8 @@ namespace apexbench {
         double fuel_used_L = 0.0;
         double peak_rpm = 0.0;
         int max_gear_used = 0;
+        std::size_t shift_events = 0;
+        double total_shift_time_s = 0.0;
     };
 
     struct SimulationResult {

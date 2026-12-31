@@ -247,6 +247,27 @@ namespace apexbench {
             return evaluate_drivetrain(p.drivetrain, v).wheel_force_N;
         };
 
+        double engine_force_in_gear_N(const PhysicsParams& p, double v, int forced_gear) {
+            if (forced_gear >= 1 && p.drivetrain.mode == PowertrainMode::TorqueCurve) {
+                return drivetrain_force_in_gear_N(
+                    p.drivetrain,
+                    static_cast<std::size_t>(forced_gear - 1),
+                    v
+                );
+            }
+            return engine_force_N(p, v);
+        };
+
+        int resolve_eval_gear(const PhysicsParams& p, double v, int forced_gear) {
+            if (p.drivetrain.mode != PowertrainMode::TorqueCurve) {
+                return 0;
+            }
+            if (forced_gear >= 1) {
+                return forced_gear;
+            }
+            return evaluate_drivetrain(p.drivetrain, v).gear;
+        };
+
         double effective_mu(const PhysicsParams& p, double base_mu, double fz_N) {
             if (p.tire_model == TireModelType::SimpleG || p.load_sesitivity <= 0.0) {
                 return base_mu;
@@ -676,10 +697,11 @@ namespace apexbench {
             double v,
             double abs_curvature,
             double grip_scale,
-            double banking_rad
+            double banking_rad,
+            int forced_gear = 0
         ) {
             return std::min(
-                engine_force_N(p, v),
+                engine_force_in_gear_N(p, v, forced_gear),
                 pm_tire_accel_limit_N(p, v, abs_curvature, grip_scale, banking_rad)
             );
         };
@@ -761,12 +783,32 @@ namespace apexbench {
             double v,
             double abs_curvature,
             double grip_scale,
-            double banking_rad
+            double banking_rad,
+            int forced_gear = 0
         ) {
-            const double f_drive = pm_max_drive_force_N(p, v, abs_curvature, grip_scale, banking_rad);
+            const int eval_gear = resolve_eval_gear(p, v, forced_gear);
+            const double m_eff = effective_mass_kg(p.mass_kg, p.drivetrain, eval_gear, true);
             const double f_z = std::max(0.0, base_normal_load_N(p, v, abs_curvature, banking_rad) + downforce_N(p, v));
             const double f_resist = drag_N(p, v) + p.c_rr * f_z;
-            return (f_drive - f_resist) / p.mass_kg;
+            const double f_eng = engine_force_in_gear_N(p, v, forced_gear);
+            const double f_tire = pm_tire_accel_limit_N(p, v, abs_curvature, grip_scale, banking_rad);
+            const double a_eng = (f_eng - f_resist) / m_eff;
+            const double a_tire = (f_tire - f_resist) / p.mass_kg;
+            return std::min(a_eng, a_tire);
+        };
+
+        double pm_coast_accel_mps2(
+            const PhysicsParams& p,
+            double v,
+            double abs_curvature,
+            double grip_scale,
+            double banking_rad
+        ) {
+            (void)grip_scale;
+            const double m_eff_coast = effective_mass_kg(p.mass_kg, p.drivetrain, 0, false);
+            const double f_z = std::max(0.0, base_normal_load_N(p, v, abs_curvature, banking_rad) + downforce_N(p, v));
+            const double f_resist = drag_N(p, v) + p.c_rr * f_z;
+            return -f_resist / m_eff_coast;
         };
 
         double pm_backward_decel_mps2(
@@ -836,7 +878,8 @@ namespace apexbench {
             double abs_curvature,
             double grip_scale,
             double banking_rad,
-            double ax_mps2
+            double ax_mps2,
+            int forced_gear = 0
         ) {
             const double ay = effective_ay_mps2(abs_curvature, v, banking_rad);
             const double fz_base = base_normal_load_N(p, v, abs_curvature, banking_rad);
@@ -850,14 +893,17 @@ namespace apexbench {
                 return false;
             }
 
+            const int eval_gear = resolve_eval_gear(p, v, forced_gear);
+            const double m_eff = effective_mass_kg(p.mass_kg, p.drivetrain, eval_gear, true);
             const double f_resist = wl.drag_N + p.c_rr * std::max(0.0, fz_base + wl.downforce_N);
-            const double f_req = p.mass_kg * ax_mps2 + f_resist;
-            if (f_req > engine_force_N(p, v)) {
+            const double f_eng_req = m_eff * ax_mps2 + f_resist;
+            if (f_eng_req > engine_force_in_gear_N(p, v, forced_gear)) {
                 return false;
             }
 
+            const double f_tire_req = p.mass_kg * ax_mps2 + f_resist;
             const double f_tire_cap = driven_tire_accel_cap_N(p, wl, rho, grip_scale);
-            return f_req <= f_tire_cap;
+            return f_tire_req <= f_tire_cap;
         };
 
         double lt_forward_accel_mps2(
@@ -865,12 +911,15 @@ namespace apexbench {
             double v,
             double abs_curvature,
             double grip_scale,
-            double banking_rad
+            double banking_rad,
+            int forced_gear = 0
         ) {
-            if (!lt_can_achieve_accel(p, v, abs_curvature, grip_scale, banking_rad, 0.0)) {
+            if (!lt_can_achieve_accel(p, v, abs_curvature, grip_scale, banking_rad, 0.0, forced_gear)) {
                 return 0.0;
             }
 
+            const int eval_gear = resolve_eval_gear(p, v, forced_gear);
+            const double m_eff = effective_mass_kg(p.mass_kg, p.drivetrain, eval_gear, true);
             const double q_dyn = p.q_area * v * v;
             const double fz_base_pos = std::max(0.0, base_normal_load_N(p, v, abs_curvature, banking_rad));
             const double df_min = p.has_dynamic_aero ? (q_dyn * p.cl_min) : downforce_N(p, v);
@@ -878,13 +927,15 @@ namespace apexbench {
             const double dr_min = p.has_dynamic_aero ? (q_dyn * p.cd_min) : drag_N(p, v);
             const double f_resist_min = dr_min + p.c_rr * (fz_base_pos + df_min);
             const double f_tire_bound = kMaxMuScale * grip_scale * p.max_mu_accel_bound * (fz_base_pos + df_max);
-            const double f_upper = std::min(engine_force_N(p, v), f_tire_bound);
-            const double hi_init = std::max(0.0, (f_upper - f_resist_min) / p.mass_kg);
+            const double f_eng = engine_force_in_gear_N(p, v, forced_gear);
+            const double hi_eng = std::max(0.0, (f_eng - f_resist_min) / m_eff);
+            const double hi_tire = std::max(0.0, (f_tire_bound - f_resist_min) / p.mass_kg); 
+            const double hi_init = std::min(hi_eng, hi_tire);
 
             if (hi_init <= 0.0) {
                 return 0.0;
             }
-            if (lt_can_achieve_accel(p, v, abs_curvature, grip_scale, banking_rad, hi_init)) {
+            if (lt_can_achieve_accel(p, v, abs_curvature, grip_scale, banking_rad, hi_init, forced_gear)) {
                 return hi_init;
             }
 
@@ -892,14 +943,34 @@ namespace apexbench {
             double hi = hi_init;
             for (int iter = 0; iter < kAccelBisectionIterations; ++iter) {
                 const double mid = 0.5 * (lo + hi);
-                if (lt_can_achieve_accel(p, v, abs_curvature, grip_scale, banking_rad, mid)) {
+                if (lt_can_achieve_accel(p, v, abs_curvature, grip_scale, banking_rad, mid, forced_gear)) {
                     lo = mid;
                 } else {
                     hi = mid;
                 }
             }
             return lo;
-        }
+        };
+
+        double lt_coast_accel_mps2(
+            const PhysicsParams& p,
+            double v,
+            double abs_curvature,
+            double grip_scale,
+            double banking_rad
+        ) {
+            (void)grip_scale;
+            const double m_eff_coast = effective_mass_kg(p.mass_kg, p.drivetrain, 0, false);
+            const double ay = effective_ay_mps2(abs_curvature, v, banking_rad);
+            const double fz_base = base_normal_load_N(p, v, abs_curvature, banking_rad);
+            double ax = 0.0;
+            for (int iter = 0; iter < 2; ++iter) {
+                const WheelLoads wl = compute_wheel_loads_impl(p, v, ax, ay, fz_base);
+                const double f_resist = wl.drag_N + p.c_rr * std::max(0.0, fz_base + wl.downforce_N);
+                ax = -f_resist / m_eff_coast;
+            }
+            return ax;
+        };
 
         bool lt_can_achieve_decel(
             const PhysicsParams& p,
@@ -974,17 +1045,18 @@ namespace apexbench {
             double v_curr,
             double v_cap_curr,
             double v_cap_next,
-            const AccelFn& accel_fn
+            const AccelFn& accel_fn,
+            int forced_gear = 0
 
         ) {
             const double abs_k = std::abs(pt.curvature_1pm);
-            const double a1 = accel_fn(v_curr, abs_k, pt.grip_scale, pt.banking_rad);
+            const double a1 = accel_fn(v_curr, abs_k, pt.grip_scale, pt.banking_rad, forced_gear);
             const double v_pred = std::min(
                 v_cap_curr,
                 std::sqrt(std::max(0.0, v_curr * v_curr + 2.0 * a1 * pt.ds_m))
             );
             const double v_mid = 0.5 * (v_curr + v_pred);
-            const double a_mid = accel_fn(v_mid, abs_k, pt.grip_scale, pt.banking_rad);
+            const double a_mid = accel_fn(v_mid, abs_k, pt.grip_scale, pt.banking_rad, forced_gear);
             const double v_cand = std::sqrt(std::max(0.0, v_curr * v_curr + 2.0 * a_mid * pt.ds_m));
             return std::min({v_cap_curr, v_cap_next, v_cand});
         };
@@ -1033,11 +1105,18 @@ namespace apexbench {
             return pm_compute_apex_speed(p, abs_k, grip_scale, banking_rad);
         };
         
-        auto accel_fn = [&](double v, double abs_k, double grip_scale, double banking_rad) -> double {
+        auto accel_fn = [&](double v, double abs_k, double grip_scale, double banking_rad, int forced_gear) -> double {
             if (use_lt) {
-                return lt_forward_accel_mps2(p, v, abs_k, grip_scale, banking_rad);
+                return lt_forward_accel_mps2(p, v, abs_k, grip_scale, banking_rad, forced_gear);
             }
-            return pm_forward_accel_mps2(p, v, abs_k, grip_scale, banking_rad);
+            return pm_forward_accel_mps2(p, v, abs_k, grip_scale, banking_rad, forced_gear);
+        };
+
+        auto coast_fn = [&](double v, double abs_k, double grip_scale, double banking_rad) -> double {
+            if (use_lt) {
+                return lt_coast_accel_mps2(p, v, abs_k, grip_scale, banking_rad);
+            }
+            return pm_coast_accel_mps2(p, v, abs_k, grip_scale, banking_rad);
         };
 
         auto decel_fn = [&](double v, double abs_k, double grip_scale, double banking_rad) {
@@ -1057,19 +1136,123 @@ namespace apexbench {
             }
         };
 
+        const bool use_shift_latch = (p.drivetrain.mode == PowertrainMode::TorqueCurve && p.drivetrain.shift_time_s > 0.0);
         std::vector<double> v_fwd = v_apex;
+        std::vector<bool> node_shifting(n, false);
+        std::vector<bool> node_shift_start(n, false);
+        std::vector<double> node_shift_time_s(n, 0.0);
+        std::vector<int> node_gear(n, 0);
+
+        auto advance_forward_node = [&](
+            std::size_t curr,
+            double v_curr,
+            double v_cap_curr,
+            double v_cap_next,
+            int& committed_gear,
+            double& upshift_lock_speed_mps,
+            double& shift_remaining_s
+        ) -> double {
+            const TrackPoint& pt = geometry.points[curr];
+            const double abs_k = std::abs(pt.curvature_1pm);
+
+            if (!use_shift_latch) {
+                node_shifting[curr] = false;
+                node_shift_start[curr] = false;
+                node_shift_time_s[curr] = 0.0;
+                node_gear[curr] = 0;
+                return step_forward_midpoint(pt, v_curr, v_cap_curr, v_cap_next, accel_fn, 0);
+            }
+
+            const DrivetrainEval raw_eval = evaluate_drivetrain(p.drivetrain, v_curr);
+            if (committed_gear <= 0) {
+                committed_gear = raw_eval.gear;
+            }
+
+            if (shift_remaining_s <= 0.0) {
+                if (raw_eval.gear > committed_gear && v_cap_next > v_curr + 1e-3) {
+                    committed_gear = raw_eval.gear;
+                    upshift_lock_speed_mps = v_curr;
+                    shift_remaining_s = p.drivetrain.shift_time_s;
+                    node_shift_start[curr] = true;
+                } else if (raw_eval.gear < committed_gear && v_curr < 0.92 * upshift_lock_speed_mps) {
+                    committed_gear = raw_eval.gear;
+                    upshift_lock_speed_mps = 0.0;
+                }
+            }
+
+            node_gear[curr] = committed_gear;
+
+            if (shift_remaining_s <= 0.0) {
+                node_shifting[curr] = false;
+                node_shift_time_s[curr] = 0.0;
+                return step_forward_midpoint(pt, v_curr, v_cap_curr, v_cap_next, accel_fn, committed_gear);
+            }
+
+            const double a1 = coast_fn(v_curr, abs_k, pt.grip_scale, pt.banking_rad);
+            const double v_pred = std::sqrt(std::max(0.0, v_curr * v_curr + 2.0 * a1 * pt.ds_m));
+            const double v_mid = 0.5 * (v_curr + v_pred);
+            const double a_mid = coast_fn(v_mid, abs_k, pt.grip_scale, pt.banking_rad);
+            const double v_coast_end = std::min({
+                v_cap_curr,
+                v_cap_next,
+                std::sqrt(std::max(0.0, v_curr * v_curr + 2.0 * a_mid * pt.ds_m))
+            });
+            const double v_sum = v_curr + v_coast_end;
+            if (v_sum <= 1e-9) {
+                shift_remaining_s = 0.0;
+                node_shifting[curr] = false;
+                node_shift_time_s[curr] = 0.0;
+                return v_coast_end;
+            }
+
+            const double dt_full = (2.0 * pt.ds_m) / v_sum;
+            if (dt_full <= shift_remaining_s) {
+                shift_remaining_s -= dt_full;
+                node_shifting[curr] = true;
+                node_shift_time_s[curr] = dt_full;
+                return v_coast_end;
+            }
+
+            const double t_cut = shift_remaining_s;
+            const double d_cut = std::clamp(
+                v_curr * t_cut + 0.5 * a_mid * t_cut * t_cut,
+                0.0,
+                pt.ds_m
+            );
+            const double v_after_cut = std::sqrt(std::max(0.0, v_curr * v_curr + 2.0 * a_mid * d_cut));
+            shift_remaining_s = 0.0;
+            node_shift_time_s[curr] = t_cut;
+            node_shifting[curr] = (d_cut >= 0.5 * pt.ds_m);
+
+            TrackPoint sub_pt = pt;
+            sub_pt.ds_m = pt.ds_m - d_cut;
+            if (sub_pt.ds_m <= 1e-9) {
+                return std::min({v_cap_curr, v_cap_next, v_after_cut});
+            }
+            return step_forward_midpoint(sub_pt, v_after_cut, v_cap_curr, v_cap_next, accel_fn, committed_gear);
+        };
+
         if (track.closed_loop) {
             for (int pass = 0; pass < kMaxClosedLoopPasses; ++pass) {
                 bool changed = false;
+                std::fill(node_shifting.begin(), node_shifting.end(), false);
+                std::fill(node_shift_start.begin(), node_shift_start.end(), false);
+                std::fill(node_shift_time_s.begin(), node_shift_time_s.end(), 0.0);
+                int committed_gear = use_shift_latch ? evaluate_drivetrain(p.drivetrain, v_fwd[start_idx]).gear : 0;
+                double upshift_lock_speed_mps = 0.0;
+                double shift_remaining_s = 0.0;
+
                 for (std::size_t step = 0; step < n; ++step) {
                     const std::size_t curr = (start_idx + step) % n;
                     const std::size_t next = (curr + 1) % n;
-                    const double v_next = step_forward_midpoint(
-                        geometry.points[curr],
+                    const double v_next = advance_forward_node(
+                        curr,
                         v_fwd[curr],
                         v_apex[curr],
                         v_apex[next],
-                        accel_fn
+                        committed_gear,
+                        upshift_lock_speed_mps,
+                        shift_remaining_s
                     );
                     if (std::abs(v_next - v_fwd[next]) > kClosureSpeedTolMps) {
                         changed = true;
@@ -1082,13 +1265,18 @@ namespace apexbench {
             }
         } else {
             v_fwd[0] = 0.0;
+            int committed_gear = use_shift_latch ? evaluate_drivetrain(p.drivetrain, 0.0).gear : 0;
+            double upshift_lock_speed_mps = 0.0;
+            double shift_remaining_s = 0.0;
             for (std::size_t i = 0; i + 1 < n; ++i) {
-                v_fwd[i + 1] = step_forward_midpoint(
-                    geometry.points[i],
+                v_fwd[i + 1] = advance_forward_node(
+                    i,
                     v_fwd[i],
                     v_apex[i],
                     v_apex[i + 1],
-                    accel_fn
+                    committed_gear,
+                    upshift_lock_speed_mps,
+                    shift_remaining_s
                 );
             }
         }
@@ -1217,7 +1405,20 @@ namespace apexbench {
             double brake = 0.0;
             std::string phase = "accelerating";
 
-            if (fx_tire_N < -1.0) {
+            const bool not_braking_override = (v_bwd[i] >= v_fwd[i] - 1e-6);
+            const bool is_shifting = use_shift_latch && not_braking_override && node_shifting[i];
+            if (use_shift_latch && not_braking_override) {
+                    if (node_shift_start[i]) {
+                        ++summary.shift_events;
+                    }
+                    summary.total_shift_time_s += node_shift_time_s[i];
+            }
+
+            if (is_shifting) {
+                throttle = 0.0;
+                brake = 0.0;
+                phase = "shifting";
+            } else if (fx_tire_N < -1.0) {
                 const double max_brake_N = use_lt
                     ? bias_limited_brake_cap_N(p, wl, rho, pt.grip_scale)
                     : pm_tire_brake_limit_N(p, v, abs_k, pt.grip_scale, pt.banking_rad);
@@ -1226,9 +1427,10 @@ namespace apexbench {
                     : 1.0;
                 phase = "braking";
             } else {
+                const int active_gear = (use_shift_latch && not_braking_override) ? node_gear[i] : 0;
                 const double max_accel_N = use_lt
-                    ? std::min(engine_force_N(p, v), driven_tire_accel_cap_N(p, wl, rho, pt.grip_scale))
-                    : pm_max_drive_force_N(p, v, abs_k, pt.grip_scale, pt.banking_rad);
+                    ? std::min(engine_force_in_gear_N(p, v, active_gear), driven_tire_accel_cap_N(p, wl, rho, pt.grip_scale))
+                    : pm_max_drive_force_N(p, v, abs_k, pt.grip_scale, pt.banking_rad, active_gear);
                 throttle = (max_accel_N > 1e-6)
                     ? std::clamp(fx_tire_N / max_accel_N, 0.0, 1.0)
                     : 0.0;
@@ -1236,9 +1438,11 @@ namespace apexbench {
                 if (v >= v_apex[i] - 1e-2 && std::abs(ax_mps2) < 0.05) {
                     phase = (abs_k > kCurvatureEps) ? "corner_limit" : "top_speed";
                 } else {
-                     phase = "accelerating";
+                    phase = "accelerating";
                 }
             }
+
+
 
             const double g_long = ax_mps2 / kGravityMps2;
             const double g_lat = ay_mps2 / kGravityMps2;
@@ -1342,15 +1546,28 @@ namespace apexbench {
             }
 
             sample.throttle = throttle;
-            const DrivetrainEval dt_eval = evaluate_drivetrain(p.drivetrain, v);
-            sample.rpm = dt_eval.rpm;
-            sample.gear = dt_eval.gear;
-            sample.power_kW = (fx_tire_N > 0.0)
-                ? ((fx_tire_N * v) / p.drivetrain_efficiency) / 1000.0
+            if (use_shift_latch && not_braking_override && node_gear[i] >= 1) {
+                sample.gear = node_gear[i];
+                const double g_ratio = p.drivetrain.gear_ratios[static_cast<std::size_t>(node_gear[i] - 1)];
+                sample.rpm = std::max(
+                    p.drivetrain.idle_rpm,
+                    speed_to_rpm(v, g_ratio, p.drivetrain.final_drive, p.drivetrain.wheel_radius_m)
+                );
+            } else {
+                const DrivetrainEval dt_eval = evaluate_drivetrain(p.drivetrain, v);
+                sample.rpm = dt_eval.rpm;
+                sample.gear = dt_eval.gear;
+            }
+            const double m_eff_sample = effective_mass_kg(p.mass_kg, p.drivetrain, sample.gear, true);
+            const double fx_drive_N = (!is_shifting && fx_tire_N > 0.0)
+                ? (fx_tire_N + (m_eff_sample - p.mass_kg) * std::max(0.0, ax_mps2))
                 : 0.0;
-            
-            if (has_interval && fx_tire_N > 0.0 && pt.ds_m > 0.0) {
-                const double shaft_kWh = ((fx_tire_N * pt.ds_m) / p.drivetrain_efficiency) / 3.6e6;
+            sample.power_kW = (fx_drive_N > 0.0)
+                ? ((fx_drive_N * v) / p.drivetrain_efficiency) / 1000.0
+                : 0.0;
+
+            if (has_interval && fx_drive_N > 0.0 && pt.ds_m > 0.0) {
+                const double shaft_kWh = ((fx_drive_N * pt.ds_m) / p.drivetrain_efficiency) / 3.6e6;
                 if (p.energy_mode == EnergyMode::Electric) {
                     cumulative_energy_kWh += shaft_kWh / p.motor_efficiency;
                 } else if (p.energy_mode == EnergyMode::Fuel) {
@@ -1415,10 +1632,12 @@ namespace apexbench {
                     if (sample.rho_y_front >= sample.rho_y_rear) {
                         understeer_dist_m += pt.ds_m;
                     } else {
-                        oversteer_dist_m += pt.ds_m; 
+                        oversteer_dist_m += pt.ds_m;
                     }
                 } else if (phase == "top_speed") {
                     top_speed_dist_m += pt.ds_m;
+                } else if (phase == "shifting") {
+
                 } else {
                     accel_dist_m += pt.ds_m;
                 }
