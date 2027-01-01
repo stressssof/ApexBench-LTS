@@ -85,6 +85,19 @@ namespace apexbench {
         double fy_req_N
     );
 
+    double tire_thermal_grip_factor(
+        const TireThermalConfig& cfg,
+        double temp_C
+    );
+
+    double step_axle_temp_C(
+        const TireThermalConfig& cfg,
+        double temp_C,
+        double power_heat_W,
+        double speed_mps,
+        double dt_s
+    );
+
     void export_tire_curves_csv(
         const std::filesystem::path& path,
         const VehicleConfig& vehicle

@@ -438,6 +438,41 @@ namespace apexbench {
         if (!out.good()) {
             throw std::runtime_error("Error al escribir el CSV de curvas de neumatico: " + path.string());
         }
+
+
+    }
+
+    double tire_thermal_grip_factor(
+        const TireThermalConfig& cfg,
+        double temp_C
+    ) {
+        if (!cfg.enabled) {
+            return 1.0;
+        }
+        const double half_w = std::max(1e-6, cfg.temp_window_C);
+        const double norm = (temp_C - cfg.optimal_temp_C) / half_w;
+        const double drop = (1.0 - cfg.min_grip_factor) * norm * norm;
+        return std::clamp(1.0 - drop, cfg.min_grip_factor, 1.0);
+    }
+
+    double step_axle_temp_C(
+        const TireThermalConfig& cfg,
+        double temp_C,
+        double power_heat_W,
+        double speed_mps,
+        double dt_s
+    ) {
+        if (!cfg.enabled || dt_s <= 0.0 || cfg.thermal_capacity_J_per_C <= 0.0) {
+            return temp_C;
+        }
+        const double q_W = std::max(0.0, power_heat_W);
+        const double h = cfg.cooling_base_W_per_C + cfg.cooling_speed_W_per_C_mps * std::max(0.0, speed_mps);
+        if (h <= 1e-12) {
+            return temp_C + (q_W * dt_s) / cfg.thermal_capacity_J_per_C;
+        }
+        const double t_eq = cfg.ambient_temp_C + q_W / h;
+        const double decay = std::exp(-(h * dt_s) / cfg.thermal_capacity_J_per_C);
+        return t_eq + (temp_C - t_eq) * decay;
     }
     
 }

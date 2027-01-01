@@ -39,6 +39,12 @@ namespace apexbench {
         double start_soc = 0.0;
         double end_soc = 0.0;
         double min_soc = 0.0;
+        double start_tire_temp_front_C = 0.0;
+        double end_tire_temp_front_C = 0.0;
+        double start_tire_temp_rear_C = 0.0;
+        double end_tire_temp_rear_C = 0.0;
+        double peak_tire_temp_front_C = 0.0;
+        double peak_tire_temp_rear_C = 0.0;
     };
 
     struct StintResult {
@@ -59,6 +65,10 @@ namespace apexbench {
         double lap_time_degradation_s = 0.0;
         bool stopped_low_soc = false;
         bool stopped_out_of_fuel = false;
+        double final_tire_temp_front_C = 0.0;
+        double final_tire_temp_rear_C = 0.0;
+        double peak_tire_temp_front_C = 0.0;
+        double peak_tire_temp_rear_C = 0.0;
     };
 
     void validate_stint_config(const StintConfig& cfg);

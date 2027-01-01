@@ -338,6 +338,22 @@ namespace apexbench {
                 validate_pacejka_axle_config(v.pacejka_front, context + " [tires.pacejka.front]");
                 validate_pacejka_axle_config(v.pacejka_rear, context + " [tires.pacejka.rear]");
             }
+            const TireThermalConfig& th = v.tire_thermal;
+            if (!std::isfinite(th.ambient_temp_C) || !std::isfinite(th.initial_temp_front_C) || !std::isfinite(th.initial_temp_rear_C) || !std::isfinite(th.optimal_temp_C) || !std::isfinite(th.temp_window_C) || !std::isfinite(th.min_grip_factor) || !std::isfinite(th.thermal_capacity_J_per_C) || !std::isfinite(th.cooling_base_W_per_C) || !std::isfinite(th.cooling_speed_W_per_C_mps) || !std::isfinite(th.heating_coeff)) {
+                throw std::runtime_error(context + " [tires.thermal]: todos los parametros deben ser finitos");
+            }
+            if (th.temp_window_C <= 0.0) {
+                throw std::runtime_error(context + " [tires.thermal]: temp_window_C debe ser mayor que 0");
+            }
+            if (th.min_grip_factor <= 0.0 || th.min_grip_factor > 1.0) {
+                throw std::runtime_error(context + " [tires.thermal]: min_grip_factor debe estar en (0, 1]");
+            }
+            if (th.thermal_capacity_J_per_C <= 0.0) {
+                throw std::runtime_error(context + " [tires.thermal]: thermal_capacity_J_per_C debe ser mayor que 0");
+            }
+            if (th.cooling_base_W_per_C < 0.0 || th.cooling_speed_W_per_C_mps < 0.0 || th.heating_coeff < 0.0) {
+                throw std::runtime_error(context + " [tires.thermal]: cooling y heating deben ser >= 0");
+            }
             if (v.max_power_W <= 0.0 || v.max_speed_mps <= 0.0) {
                 throw std::runtime_error(context + ": max_power_W y max_speed_mps deben ser mayores que 0");
             }
@@ -479,6 +495,30 @@ namespace apexbench {
                 }
                 apply_pacejka_overrides(p_json.at("rear"), v.pacejka_rear, p_ctx + "[rear]");
             }
+        }
+
+        if (tires.contains("thermal")) {
+            if (!tires.at("thermal").is_object()) {
+                throw std::runtime_error(tires_ctx + ": el campo opcional 'thermal' debe ser un objeto");
+            }
+            const Json& th = tires.at("thermal");
+            const std::string th_ctx = tires_ctx + "[thermal]";
+            if (th.contains("enabled")) {
+                if (!th.at("enabled").is_boolean()) {
+                    throw std::runtime_error(th_ctx + ": 'enabled' debe ser booleano");
+                }
+                v.tire_thermal.enabled = th.at("enabled").get<bool>();
+            }
+            v.tire_thermal.ambient_temp_C = optional_double(th, "ambient_temp_C", v.tire_thermal.ambient_temp_C, th_ctx);
+            v.tire_thermal.initial_temp_front_C = optional_double(th, "initial_temp_front_C", v.tire_thermal.ambient_temp_C, th_ctx);
+            v.tire_thermal.initial_temp_rear_C = optional_double(th, "initial_temp_rear_C", v.tire_thermal.ambient_temp_C, th_ctx);
+            v.tire_thermal.optimal_temp_C = optional_double(th, "optimal_temp_C", v.tire_thermal.optimal_temp_C, th_ctx);
+            v.tire_thermal.temp_window_C = optional_double(th, "temp_window_C", v.tire_thermal.temp_window_C, th_ctx);
+            v.tire_thermal.min_grip_factor = optional_double(th, "min_grip_factor", v.tire_thermal.min_grip_factor, th_ctx);
+            v.tire_thermal.thermal_capacity_J_per_C = optional_double(th, "thermal_capacity_J_per_C", v.tire_thermal.thermal_capacity_J_per_C, th_ctx);
+            v.tire_thermal.cooling_base_W_per_C = optional_double(th, "cooling_base_W_per_C", v.tire_thermal.cooling_base_W_per_C, th_ctx);
+            v.tire_thermal.cooling_speed_W_per_C_mps = optional_double(th, "cooling_speed_W_per_C_mps", v.tire_thermal.cooling_speed_W_per_C_mps, th_ctx);
+            v.tire_thermal.heating_coeff = optional_double(th, "heating_coeff", v.tire_thermal.heating_coeff, th_ctx);
         }
 
         const std::string pt_ctx = context + "[powertrain]";
@@ -644,6 +684,23 @@ namespace apexbench {
             };
         }
 
+        if (vehicle.tire_thermal.enabled) {
+            const TireThermalConfig& th = vehicle.tire_thermal;
+            tires["thermal"] = OrderedJson{
+                {"enabled", th.enabled},
+                {"ambient_temp_C", th.ambient_temp_C},
+                {"initial_temp_front_C", th.initial_temp_front_C},
+                {"initial_temp_rear_C", th.initial_temp_rear_C},
+                {"optimal_temp_C", th.optimal_temp_C},
+                {"temp_window_C", th.temp_window_C},
+                {"min_grip_factor", th.min_grip_factor},
+                {"thermal_capacity_J_per_C", th.thermal_capacity_J_per_C},
+                {"cooling_base_W_per_C", th.cooling_base_W_per_C},
+                {"cooling_speed_W_per_C_mps", th.cooling_speed_W_per_C_mps},
+                {"heating_coeff", th.heating_coeff}
+            };
+        }
+
         OrderedJson powertrain = {
             {"mode", powertrain_mode_to_string(vehicle.powertrain_mode)},
             {"max_power_W", vehicle.max_power_W},
@@ -771,6 +828,7 @@ namespace apexbench {
             seg.radius_m = require_double(item, "radius_m", seg_ctx);
             seg.grip_scale = require_double(item, "grip_scale", seg_ctx);
             seg.banking_deg = optional_double(item, "banking_deg", 0.0, seg_ctx);
+            seg.grade_deg = optional_double(item, "grade_deg", 0.0, seg_ctx);
 
             if (seg.length_m <= 0.0) {
                 throw std::runtime_error(seg_ctx + ": length_m debe ser mayor que 0");
@@ -780,6 +838,9 @@ namespace apexbench {
             }
             if (std::abs(seg.banking_deg) > 45.0) {
                 throw std::runtime_error(seg_ctx + ": banking_deg debe estar en [-45, 45] grados");
+            }
+            if (!std::isfinite(seg.grade_deg) || std::abs(seg.grade_deg) > 30.0) {
+                throw std::runtime_error(seg_ctx + ": grade_deg debe ser finito y estar en [-30, 30] grados");
             }
             if (seg.type == SegmentType::Straight && std::abs(seg.radius_m) > 1e-12) {
                 throw std::runtime_error(seg_ctx + ": un segmento straight debe tener radius_m igual a 0");
@@ -805,6 +866,7 @@ namespace apexbench {
         double x = 0.0;
         double y = 0.0;
         double heading = 0.0;
+        double elevation = 0.0;
 
         for (std::size_t seg_idx = 0; seg_idx < track.segments.size(); ++seg_idx) {
             const TrackSegment& seg = track.segments.at(seg_idx);
@@ -833,6 +895,8 @@ namespace apexbench {
                 pt.heading_rad = heading;
                 pt.grip_scale = seg.grip_scale;
                 pt.banking_rad = seg.banking_deg * (std::numbers::pi / 180.0);
+                pt.grade_rad = seg.grade_deg * (std::numbers::pi / 180.0);
+                pt.elevation_m = elevation;
                 geom.points.push_back(pt);
 
                 if (std::abs(curvature) < 1e-12) {
@@ -845,6 +909,7 @@ namespace apexbench {
                     y -= signed_radius * (std::cos(heading + dtheta) - std::cos(heading));
                     heading += dtheta;
                 }
+                elevation += ds * std::sin(pt.grade_rad);
                 s += ds;
             }
         }
@@ -854,6 +919,7 @@ namespace apexbench {
         geom.end_y_m = y;
         geom.end_heading_rad = heading;
         geom.closure_error_m = std::hypot(x, y);
+        geom.end_elevation_m = elevation;
         return geom;
     }
 
@@ -867,7 +933,7 @@ namespace apexbench {
             throw std::runtime_error("No se pudo crear el archivo CSV: " + path.string());
         }
 
-        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale,banking_rad\n";
+        out << "index,segment_index,s_m,ds_m,curvature_1pm,x_m,y_m,heading_rad,grip_scale,banking_rad,grade_rad,elevation_m\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TrackPoint& pt : geometry.points) {
@@ -880,7 +946,9 @@ namespace apexbench {
                 << pt.y_m << ','
                 << pt.heading_rad << ','
                 << pt.grip_scale << ',' 
-                << pt.banking_rad <<'\n';
+                << pt.banking_rad <<','
+                << pt.grade_rad << ','
+                << pt.elevation_m << '\n';
         }
 
         out.flush();
@@ -907,7 +975,9 @@ namespace apexbench {
             << "ride_height_rear_m,pitch_deg,cl_eff,cd_eff,aero_balance_front_eff,"
             << "aero_iterations,aero_converged,alpha_front_deg,alpha_rear_deg,"
             << "kappa_front,kappa_rear,understeer_angle_deg,tire_saturated,"
-            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh,banking_deg\n";
+            << "throttle,brake,phase,rpm,gear,power_kW,energy_kWh,banking_deg,"
+            << "grade_deg,elevation_m,tire_temp_front_C,tire_temp_rear_C,"
+            << "tire_grip_front_mult,tire_grip_rear_mult\n";
         out << std::fixed << std::setprecision(6);
 
         for (const TelemetrySample& s : result.samples) {
@@ -967,7 +1037,13 @@ namespace apexbench {
                 << s.gear << ','
                 << s.power_kW << ','
                 << s.energy_kWh << ',' 
-                << s.banking_deg <<'\n';
+                << s.banking_deg <<','
+                << s.grade_deg << ','
+                << s.elevation_m << ','
+                << s.tire_temp_front_C << ','
+                << s.tire_temp_rear_C << ','
+                << s.tire_grip_front_mult << ','
+                << s.tire_grip_rear_mult << '\n';
         }
 
         out.flush();
@@ -1058,6 +1134,12 @@ namespace apexbench {
                 {"final_soc", sim.final_soc},
                 {"min_soc", sim.min_soc},
                 {"fuel_used_L", sim.fuel_used_L},
+                {"final_tire_temp_front_C", sim.final_tire_temp_front_C},
+                {"final_tire_temp_rear_C", sim.final_tire_temp_rear_C},
+                {"peak_tire_temp_front_C", sim.peak_tire_temp_front_C},
+                {"peak_tire_temp_rear_C", sim.peak_tire_temp_rear_C},
+                {"avg_tire_temp_front_C", sim.avg_tire_temp_front_C},
+                {"avg_tire_temp_rear_C", sim.avg_tire_temp_rear_C},
                 {"peak_rpm", sim.peak_rpm},
                 {"max_gear_used", sim.max_gear_used},
                 {"shift_events", sim.shift_events},
