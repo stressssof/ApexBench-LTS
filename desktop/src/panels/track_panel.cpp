@@ -256,7 +256,7 @@ namespace apex {
             dl->AddCircle(cp, 8.0f, ImGui::ColorConvertFloat4ToU32(state.palette.cursor), 0, 2.5f);
             dl->AddCircleFilled(cp, 3.5f, ImGui::ColorConvertFloat4ToU32(state.palette.cursor));
             ImPlot::PopPlotClipRect();
-        }
+        
         
 
             if (ImPlot::IsPlotHovered() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f)) {
@@ -266,7 +266,7 @@ namespace apex {
             }
             ImPlot::EndPlot();
         
-
+        }
         ImGui::End();
     }
 
