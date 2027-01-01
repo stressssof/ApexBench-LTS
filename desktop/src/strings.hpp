@@ -43,6 +43,9 @@ namespace apex {
         const char* mode_speed = "Speed";
         const char* mode_g = "|G|";
         const char* mode_delta = "Delta t";
+        const char* mode_grade = "Grade";
+        const char* mode_elev = "Elev";
+        const char* mode_tire_temp = "T tire";
         const char* btn_reset_zoom = "Reset Zoom";
         const char* btn_reload = "Reload";
     };

@@ -26,7 +26,10 @@ namespace apex {
         Phase,
         Speed,
         GTotal,
-        DeltaT
+        DeltaT,
+        Grade,
+        Elevation,
+        TireTemp
     };
 
     struct TrackImportUiState {
@@ -143,6 +146,7 @@ namespace apex {
         bool has_result = false;
         bool tracked_soc = false;
         bool is_fuel = false;
+        bool tracked_thermal = false;
         apexbench::StintResult result{};
         std::string status;
         bool status_is_error = false;

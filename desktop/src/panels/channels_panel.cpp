@@ -209,6 +209,134 @@ namespace apex {
             }
         }
 
+        if (tel.has_track_profile) {
+            const bool has_elev = tel.has_elevation && tel.elevation_m.size() == tel.size();
+            const bool has_grade = tel.grade_deg.size() == tel.size();
+            const bool has_bank = tel.banking_deg.size() == tel.size();
+            bool any_slope_or_bank = false;
+            if (has_grade || has_bank) {
+                for (std::size_t i = 0; i < tel.size(); ++i) {
+                    const double gr = has_grade ? tel.grade_deg[i] : 0.0;
+                    const double bk = has_bank ? tel.banking_deg[i] : 0.0;
+                    if (gr > 1e-6 || gr < -1e-6 || bk > 1e-6 || bk < -1e-6) {
+                        any_slope_or_bank = true;
+                        break;
+                    }
+                }
+            }
+
+            if (has_elev) {
+                if (ImPlot::BeginPlot("Elevation##ch_elev", ImVec2(-1.0f, 150.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Elevation [m]");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::PlotLine(
+                        "z(s)",
+                        tel.s_m.data(),
+                        tel.elevation_m.data(),
+                        static_cast<int>(tel.size()),
+                        line_spec(state.palette.trace_long, 1.9f)
+                    );
+                    ImPlot::DragLineX(10, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+
+            if (any_slope_or_bank) {
+                if (ImPlot::BeginPlot("Grade & banking##ch_grade", ImVec2(-1.0f, 145.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Angle [deg]");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::SetupLegend(ImPlotLocation_NorthEast);
+                    if (has_grade) {
+                        ImPlot::PlotLine(
+                            "grade",
+                            tel.s_m.data(),
+                            tel.grade_deg.data(),
+                            static_cast<int>(tel.size()),
+                            line_spec(state.palette.trace_lat, 1.8f)
+                        );
+                    }
+                    if (has_bank) {
+                        ImPlot::PlotLine(
+                            "banking",
+                            tel.s_m.data(),
+                            tel.banking_deg.data(),
+                            static_cast<int>(tel.size()),
+                            line_spec(state.palette.trace_primary, 1.6f)
+                        );
+                    }
+                    ImPlot::DragLineX(11, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+        }
+
+        if (tel.has_tire_thermal && tel.tire_thermal_active) {
+            const bool has_tt_f = tel.tire_temp_front_C.size() == tel.size();
+            const bool has_tt_r = tel.tire_temp_rear_C.size() == tel.size();
+            const bool has_tg_f = tel.tire_grip_front_mult.size() == tel.size();
+            const bool has_tg_r = tel.tire_grip_rear_mult.size() == tel.size();
+
+            if (has_tt_f || has_tt_r) {
+                if (ImPlot::BeginPlot("Tire temperatures##ch_tire_temp", ImVec2(-1.0f, 165.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Temp [C]");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::SetupLegend(ImPlotLocation_NorthWest);
+                    if (has_tt_f) {
+                        ImPlot::PlotLine(
+                            "Front",
+                            tel.s_m.data(),
+                            tel.tire_temp_front_C.data(),
+                            static_cast<int>(tel.size()),
+                            line_spec(state.palette.trace_alpha_f, 1.9f)
+                        );
+                    }
+                    if (has_tt_r) {
+                        ImPlot::PlotLine(
+                            "Rear",
+                            tel.s_m.data(),
+                            tel.tire_temp_rear_C.data(),
+                            static_cast<int>(tel.size()),
+                            line_spec(state.palette.trace_alpha_r, 1.9f)
+                        );
+                    }
+                    ImPlot::DragLineX(12, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+
+            if (has_tg_f || has_tg_r) {
+                if (ImPlot::BeginPlot("Thermal grip multiplier##ch_tire_grip", ImVec2(-1.0f, 150.0f))) {
+                    ImPlot::SetupAxes("Distance [m]", "Grip mult [-]");
+                    ImPlot::SetupAxisLinks(ImAxis_X1, &state.x_min, &state.x_max);
+                    ImPlot::SetupLegend(ImPlotLocation_SouthEast);
+                    if (has_tg_f) {
+                        ImPlot::PlotLine(
+                            "Front mult",
+                            tel.s_m.data(),
+                            tel.tire_grip_front_mult.data(),
+                            static_cast<int>(tel.size()),
+                            line_spec(state.palette.trace_alpha_f, 1.8f)
+                        );
+                    }
+                    if (has_tg_r) {
+                        ImPlot::PlotLine(
+                            "Rear mult",
+                            tel.s_m.data(),
+                            tel.tire_grip_rear_mult.data(),
+                            static_cast<int>(tel.size()),
+                            line_spec(state.palette.trace_alpha_r, 1.8f)
+                        );
+                    }
+                    ImPlot::DragLineX(13, &state.cursor_s_m, state.palette.cursor, 1.5f);
+                    sync_cursor_from_plot(state, max_s);
+                    ImPlot::EndPlot();
+                }
+            }
+        }
+
         ImGui::End();
     }
 

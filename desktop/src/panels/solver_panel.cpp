@@ -150,6 +150,44 @@ namespace apex {
                         row("Battery SOC", "%.2f%% (min %.2f%%)", sim.final_soc * 100.0, sim.min_soc * 100.0);
                     }
                 }
+                if (!art.geometry.points.empty()) {
+                    constexpr double kRadToDegLocal = 57.29577951308232;
+                    double min_elev_m = art.geometry.points.front().elevation_m;
+                    double max_elev_m = min_elev_m;
+                    double min_grade_deg = art.geometry.points.front().grade_rad * kRadToDegLocal;
+                    double max_grade_deg = min_grade_deg;
+                    bool any_elev_or_grade = false;
+                    for (const auto& pt : art.geometry.points) {
+                        const double g_deg = pt.grade_rad * kRadToDegLocal;
+                        if (pt.elevation_m < min_elev_m) min_elev_m = pt.elevation_m;
+                        if (pt.elevation_m > max_elev_m) max_elev_m = pt.elevation_m;
+                        if (g_deg < min_grade_deg) min_grade_deg = g_deg;
+                        if (g_deg > max_grade_deg) max_grade_deg = g_deg;
+                        if (pt.elevation_m > 1e-6 || pt.elevation_m < -1e-6 || g_deg > 1e-6 || g_deg < -1e-6) {
+                            any_elev_or_grade = true;
+                        }
+                    }
+                    if (any_elev_or_grade) {
+                        row("Elevation (min/max)", "%.2f / %.2f m", min_elev_m, max_elev_m);
+                        row("Grade (min/max)", "%.1f / %.1f deg", min_grade_deg, max_grade_deg);
+                    }
+                }
+                if (art.vehicle.tire_thermal.enabled) {
+                    row(
+                        "Tire T front (avg/pk/end)",
+                        "%.1f / %.1f / %.1f C",
+                        sim.avg_tire_temp_front_C,
+                        sim.peak_tire_temp_front_C,
+                        sim.final_tire_temp_front_C
+                    );
+                    row(
+                        "Tire T rear (avg/pk/end)",
+                        "%.1f / %.1f / %.1f C",
+                        sim.avg_tire_temp_rear_C,
+                        sim.peak_tire_temp_rear_C,
+                        sim.final_tire_temp_rear_C
+                    );
+                }
                 ImGui::EndTable();
             }
 

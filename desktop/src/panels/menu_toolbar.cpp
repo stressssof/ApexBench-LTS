@@ -135,6 +135,16 @@ namespace apex {
             ImGui::TextUnformatted(txt.lbl_track_color);
             ImGui::SameLine();
             const bool can_delta = state.comparison.valid();
+            bool can_grade = false;
+            bool can_elev = false;
+            bool can_thermal = false;
+            if (!state.session.runs.empty() && state.cand_idx >= 0 && static_cast<std::size_t>(state.cand_idx) < state.session.runs.size()) {
+                const auto& cand_tel = state.session.runs[static_cast<std::size_t>(state.cand_idx)].telemetry;
+                can_elev = cand_tel.has_elevation && cand_tel.elevation_m.size() == cand_tel.size();
+                can_grade = cand_tel.has_elevation && cand_tel.grade_deg.size() == cand_tel.size();
+                can_thermal = cand_tel.has_tire_thermal && cand_tel.tire_thermal_active && cand_tel.tire_temp_front_C.size() == cand_tel.size() && cand_tel.tire_temp_rear_C.size() == cand_tel.size();
+            }
+
             auto mode_btn = [&](const char* label, TrackColorMode mode, bool enabled = true) {
                 const bool active = (state.color_mode == mode);
                 ImGui::BeginDisabled(!enabled);
@@ -157,6 +167,12 @@ namespace apex {
             mode_btn(txt.mode_g, TrackColorMode::GTotal);
             ImGui::SameLine(0.0f, 3.0f);
             mode_btn(txt.mode_delta, TrackColorMode::DeltaT, can_delta);
+            ImGui::SameLine(0.0f, 3.0f);
+            mode_btn(txt.mode_grade, TrackColorMode::Grade, can_grade);
+            ImGui::SameLine(0.0f, 3.0f);
+            mode_btn(txt.mode_elev, TrackColorMode::Elevation, can_elev);
+            ImGui::SameLine(0.0f, 3.0f);
+            mode_btn(txt.mode_tire_temp, TrackColorMode::TireTemp, can_thermal);
 
             ImGui::SameLine(0.0f, 16.0f);
             if (ImGui::Button(txt.btn_reset_zoom)) {
