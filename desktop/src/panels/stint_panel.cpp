@@ -117,6 +117,7 @@ namespace apex {
                 ui.result = apexbench::run_stint(vehicle, track, cfg);
                 ui.tracked_soc = (vehicle.energy_mode == apexbench::EnergyMode::Electric && vehicle.battery_capacity_kWh > 0.0);
                 ui.is_fuel = (vehicle.energy_mode == apexbench::EnergyMode::Fuel);
+                ui.tracked_thermal = vehicle.tire_thermal.enabled;
                 ui.has_result = true;
                 ui.reset_plot_limits = true;
                 ui.status_is_error = false;
@@ -174,6 +175,10 @@ namespace apex {
             std::vector<double> energy_net;
             std::vector<double> energy_regen;
             std::vector<double> soc_end_pct;
+            std::vector<double> temp_f_end;
+            std::vector<double> temp_r_end;
+            std::vector<double> temp_f_peak;
+            std::vector<double> temp_r_peak;
             xs.reserve(res.laps.size());
             lap_time.reserve(res.laps.size());
             delta_l1.reserve(res.laps.size());
@@ -182,6 +187,10 @@ namespace apex {
             energy_net.reserve(res.laps.size());
             energy_regen.reserve(res.laps.size());
             soc_end_pct.reserve(res.laps.size());
+            temp_f_end.reserve(res.laps.size());
+            temp_r_end.reserve(res.laps.size());
+            temp_f_peak.reserve(res.laps.size());
+            temp_r_peak.reserve(res.laps.size());
 
             for (const apexbench::StintLapResult& r : res.laps) {
                 xs.push_back(static_cast<double>(r.lap_index));
@@ -192,15 +201,21 @@ namespace apex {
                 energy_net.push_back(r.net_energy_kWh);
                 energy_regen.push_back(r.regen_energy_kWh);
                 soc_end_pct.push_back(r.end_soc * 100.0);
+                temp_f_end.push_back(r.end_tire_temp_front_C);
+                temp_r_end.push_back(r.end_tire_temp_rear_C);
+                temp_f_peak.push_back(r.peak_tire_temp_front_C);
+                temp_r_peak.push_back(r.peak_tire_temp_rear_C);
             }
 
             const char* chart_modes[] = {
                 "Lap Time / Delta",
                 "Grip / Mass",
-                "Energy / SOC"
+                "Energy / SOC",
+                "Tire Temp [C]"
             };
+            ui.chart_mode_idx = std::clamp(ui.chart_mode_idx, 0, 3);
             ImGui::SetNextItemWidth(190.0f);
-            if (ImGui::Combo("##StintChartMode", &ui.chart_mode_idx, chart_modes, 3)) {
+            if (ImGui::Combo("##StintChartMode", &ui.chart_mode_idx, chart_modes, 4)) {
                 ui.reset_plot_limits = true;
             }
             ImGui::SameLine();
@@ -245,7 +260,7 @@ namespace apex {
 
                     ImPlot::EndPlot();
                 }
-            } else {
+            } else if (ui.chart_mode_idx == 2) {
                 if (ImPlot::BeginPlot("##StintEnergyPlot", ImVec2(-1.0f, plot_h))) {
                     ImPlot::SetupAxis(ImAxis_X1, "Lap");
                     ImPlot::SetupAxis(ImAxis_Y1, "Energy [kWh]");
@@ -267,6 +282,31 @@ namespace apex {
 
                     ImPlot::EndPlot();
                 }
+            } else {
+                if (!ui.tracked_thermal) {
+                    ImGui::TextColored(
+                        pal.muted_text,
+                        "Thermal model disabled in this stint. Enable Tires -> Tire Thermal Model and re-run."
+                    );
+                } else if (ImPlot::BeginPlot("##StintTireTempPlot", ImVec2(-1.0f, plot_h))) {
+                    ImPlot::SetupAxis(ImAxis_X1, "Lap");
+                    ImPlot::SetupAxis(ImAxis_Y1, "Temperature [C]");
+                    ImPlot::SetupLegend(ImPlotLocation_NorthWest);
+
+                    ImPlot::PlotLine("Front end [C]", xs.data(), temp_f_end.data(), n, line_spec(pal.trace_alpha_f, 2.2f));
+                    ImPlot::PlotScatter("Front end [C]", xs.data(), temp_f_end.data(), n, marker_spec(ImPlotMarker_Circle, 4.0f, pal.trace_alpha_f, 1.0f, pal.trace_alpha_f));
+
+                    ImPlot::PlotLine("Rear end [C]", xs.data(), temp_r_end.data(), n, line_spec(pal.trace_alpha_r, 2.2f));
+                    ImPlot::PlotScatter("Rear end [C]", xs.data(), temp_r_end.data(), n, marker_spec(ImPlotMarker_Square, 4.0f, pal.trace_alpha_r, 1.0f, pal.trace_alpha_r));
+
+                    ImPlot::PlotLine("Front peak [C]", xs.data(), temp_f_peak.data(), n, line_spec(pal.phase_top_speed, 1.6f));
+                    ImPlot::PlotScatter("Front peak [C]", xs.data(), temp_f_peak.data(), n, marker_spec(ImPlotMarker_Diamond, 3.5f, pal.phase_top_speed, 1.0f, pal.phase_top_speed));
+
+                    ImPlot::PlotLine("Rear peak [C]", xs.data(), temp_r_peak.data(), n, line_spec(pal.phase_brake, 1.6f));
+                    ImPlot::PlotScatter("Rear peak [C]", xs.data(), temp_r_peak.data(), n, marker_spec(ImPlotMarker_Diamond, 3.5f, pal.phase_brake, 1.0f, pal.phase_brake));
+
+                    ImPlot::EndPlot();
+                }
             }
         }
 
@@ -274,7 +314,7 @@ namespace apex {
             const StintUiState& ui = state.stint_ui;
             const ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
 
-            if (!ImGui::BeginTable("##StintLapTable", 13, flags, ImVec2(0.0f, -1.0f))) {
+            if (!ImGui::BeginTable("##StintLapTable", 17, flags, ImVec2(0.0f, -1.0f))) {
                 return;
             }
 
@@ -292,6 +332,10 @@ namespace apex {
             ImGui::TableSetupColumn("Fuel [L]");
             ImGui::TableSetupColumn("SOC end [%]");
             ImGui::TableSetupColumn("SOC min [%]");
+            ImGui::TableSetupColumn("Tf end [C]");
+            ImGui::TableSetupColumn("Tr end [C]");
+            ImGui::TableSetupColumn("Tf pk [C]");
+            ImGui::TableSetupColumn("Tr pk [C]");
             ImGui::TableHeadersRow();
 
             for (const apexbench::StintLapResult& r : ui.result.laps) {
@@ -321,16 +365,40 @@ namespace apex {
                     mono_text(state.mono_font, "%.3f", r.fuel_used_L);
                 } else {
                     ImGui::TextDisabled("--");
-                }
+                } 
                 ImGui::TableSetColumnIndex(11);
                 if (ui.tracked_soc) {
-                    mono_text(state.mono_font, "%.1f", r.end_soc * 100.0);
+                     mono_text(state.mono_font, "%.1f", r.end_soc * 100.0);
                 } else {
                     ImGui::TextDisabled("--");
-                } 
+                }
                 ImGui::TableSetColumnIndex(12);
                 if (ui.tracked_soc) {
                     mono_text(state.mono_font, "%.1f", r.min_soc * 100.0);
+                } else {
+                    ImGui::TextDisabled("--");
+                }
+                ImGui::TableSetColumnIndex(13);
+                if (ui.tracked_thermal) {
+                    mono_text(state.mono_font, "%.1f", r.end_tire_temp_front_C);
+                } else {
+                    ImGui::TextDisabled("--");
+                } 
+                ImGui::TableSetColumnIndex(14);
+                if (ui.tracked_thermal) {
+                    mono_text(state.mono_font, "%.1f", r.end_tire_temp_rear_C);
+                } else {
+                    ImGui::TextDisabled("--");
+                }
+                ImGui::TableSetColumnIndex(15);
+                if (ui.tracked_thermal) {
+                    mono_text(state.mono_font, "%.1f", r.peak_tire_temp_front_C);
+                } else {
+                    ImGui::TextDisabled("--");
+                }
+                ImGui::TableSetColumnIndex(16);
+                if (ui.tracked_thermal) {
+                    mono_text(state.mono_font, "%.1f", r.peak_tire_temp_rear_C);
                 } else {
                     ImGui::TextDisabled("--");
                 }
@@ -375,6 +443,8 @@ namespace apex {
             ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "Track Editor vacio");
         }
 
+        
+
         ImGui::Separator();
         ImGui::TextUnformatted("Solver & Stint");
         const char* models[] = { "point_mass", "load_transfer" };
@@ -413,9 +483,11 @@ namespace apex {
         if (!ui.status.empty()) {
             ImGui::Spacing();
             const ImVec4 col = ui.status_is_error
-                ? ImVec4(0.95f, 0.35f, 0.35f, 1.0f)
-                : ImVec4(0.35f, 0.85f, 0.50f, 1.0f);
+                ? state.palette.loss_text
+                : state.palette.gain_text;
+            ImGui::PushStyleColor(ImGuiCol_Text, col);
             ImGui::TextWrapped("%s", ui.status.c_str());
+            ImGui::PopStyleColor();
             if (ui.status_is_error) {
                 ImGui::TextColored(col, "Check parameters / sources.");
             }
@@ -460,6 +532,24 @@ namespace apex {
                     res.total_fuel_L,
                     res.stopped_out_of_fuel ? "  [STOPPED: OUT OF FUEL]" : ""
                 );
+            } 
+
+            if (ui.tracked_thermal && !res.laps.empty()) {
+                double peak_f_C = res.laps.front().peak_tire_temp_front_C;
+                double peak_r_C = res.laps.front().peak_tire_temp_rear_C;
+                for (const apexbench::StintLapResult& r : res.laps) {
+                    peak_f_C = std::max(peak_f_C, r.peak_tire_temp_front_C);
+                    peak_r_C = std::max(peak_r_C, r.peak_tire_temp_rear_C);
+                }
+                const apexbench::StintLapResult& last = res.laps.back();
+                mono_text(
+                    state.mono_font,
+                    "Tire T final F/R: %.1f / %.1f C  |  Peak F/R: %.1f / %.1f C",
+                    last.end_tire_temp_front_C,
+                    last.end_tire_temp_rear_C,
+                    peak_f_C,
+                    peak_r_C
+                );
             }
 
             ImGui::Separator();
@@ -468,7 +558,7 @@ namespace apex {
             draw_stint_plots(state, plot_h);
             ImGui::Spacing();
             draw_stint_table(state);
-        }
+        } 
 
         ImGui::EndTable();
         ImGui::End();

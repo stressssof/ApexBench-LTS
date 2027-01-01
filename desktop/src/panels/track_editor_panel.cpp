@@ -305,6 +305,9 @@ namespace apex {
                     if (ImGui::InputDouble("New banking [deg]", &state.track_add_banking_deg, 1.0, 5.0, "%.1f")) {
                         state.track_add_banking_deg = std::clamp(state.track_add_banking_deg, -45.0, 45.0);
                     }
+                    if (ImGui::InputDouble("New grade [deg]", &state.track_add_grade_deg, 0.5, 2.0, "%.1f")) {
+                        state.track_add_grade_deg = std::clamp(state.track_add_grade_deg, -30.0, 30.0);
+                    }
 
                     if (ImGui::Button("+ Append segment")) {
                         try {
@@ -313,7 +316,7 @@ namespace apex {
                             if (stype == apexbench::SegmentType::Straight) {
                                 if (!std::isfinite(state.track_add_length_m) || state.track_add_length_m <= 0.0) {
                                     throw std::runtime_error("Length must be > 0 m.");
-                                } 
+                                }
                                 if (!std::isfinite(state.track_add_grip_scale) || state.track_add_grip_scale <= 0.0) {
                                     throw std::runtime_error("Grip scale must be > 0.");
                                 }
@@ -324,6 +327,7 @@ namespace apex {
                                 seg.radius_m = 0.0;
                                 seg.grip_scale = state.track_add_grip_scale;
                                 seg.banking_deg = state.track_add_banking_deg;
+                                seg.grade_deg = state.track_add_grade_deg;
                                 t.segments.push_back(seg);
                             } else {
                                 apexbench::TrackSegment seg = apexbench::make_arc_segment(
@@ -334,6 +338,7 @@ namespace apex {
                                     state.track_add_grip_scale
                                 );
                                 seg.banking_deg = state.track_add_banking_deg;
+                                seg.grade_deg = state.track_add_grade_deg;
                                 t.segments.push_back(seg);
                             }
                             changed = true;
@@ -342,6 +347,7 @@ namespace apex {
                             set_track_status(state, ex.what(), true);
                         }
                     }
+
                     ImGui::SameLine();
                     if (ImGui::Button("Auto-close straight")) {
                         try {
@@ -371,7 +377,7 @@ namespace apex {
                     int del_idx = -1;
 
                     const ImGuiTableFlags tbl_flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollX;
-                    if (ImGui::BeginTable("te_seg_tbl", 8, tbl_flags)) {
+                    if (ImGui::BeginTable("te_seg_tbl", 9, tbl_flags)) {
                         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 24.0f);
                         ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 128.0f);
                         ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 86.0f);
@@ -379,6 +385,7 @@ namespace apex {
                         ImGui::TableSetupColumn("R [m]", ImGuiTableColumnFlags_WidthFixed, 70.0f);
                         ImGui::TableSetupColumn("Grip", ImGuiTableColumnFlags_WidthFixed, 60.0f);
                         ImGui::TableSetupColumn("Bank [deg]", ImGuiTableColumnFlags_WidthFixed, 76.0f);
+                        ImGui::TableSetupColumn("Grade [deg]", ImGuiTableColumnFlags_WidthFixed, 76.0f);
                         ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 108.0f);
                         ImGui::TableHeadersRow();
 
@@ -442,6 +449,16 @@ namespace apex {
                             }
 
                             ImGui::TableSetColumnIndex(7);
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::InputDouble("##sgr", &seg.grade_deg, 0.0, 0.0, "%.1f")) {
+                                seg.grade_deg = std::clamp(seg.grade_deg, -30.0, 30.0);
+                                changed = true;
+                            }
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip("Pendiente [-30, 30] deg");
+                            }
+
+                            ImGui::TableSetColumnIndex(8);
                             if (ImGui::SmallButton("^") && i > 0) {
                                 move_up = static_cast<int>(i);
                             }
@@ -533,9 +550,47 @@ namespace apex {
                     );
                     ImGui::PopStyleColor();
 
-                    static const char* kPreviewColors[] = {"By Segment Type", "By Grip Scale"};
+                    double min_grade_deg = 0.0;
+                    double max_grade_deg = 0.0;
+                    double max_abs_grade_deg = 0.0;
+                    if (!t.segments.empty()) {
+                        min_grade_deg = t.segments.front().grade_deg;
+                        max_grade_deg = t.segments.front().grade_deg;
+                        for (const auto& seg : t.segments) {
+                            min_grade_deg = std::min(min_grade_deg, seg.grade_deg);
+                            max_grade_deg = std::max(max_grade_deg, seg.grade_deg);
+                            max_abs_grade_deg = std::max(max_abs_grade_deg, std::abs(seg.grade_deg));
+                        }
+                    }
+
+                    double min_elev_m = 0.0;
+                    double max_elev_m = 0.0;
+                    if (!geom.points.empty()) {
+                        min_elev_m = geom.points.front().elevation_m;
+                        max_elev_m = geom.points.front().elevation_m;
+                        for (const auto& pt : geom.points) {
+                            min_elev_m = std::min(min_elev_m, pt.elevation_m);
+                            max_elev_m = std::max(max_elev_m, pt.elevation_m);
+                        }
+                    }
+                    const double net_elev_m = geom.points.empty()
+                        ? 0.0
+                        : (geom.points.back().elevation_m - geom.points.front().elevation_m);
+
+                    mono_text(
+                        state.mono_font,
+                        "Grade: %.1f..%.1f deg  |  Elevation: %.2f..%.2f m  |  Net dZ: %+.2f m",
+                        min_grade_deg,
+                        max_grade_deg,
+                        min_elev_m,
+                        max_elev_m,
+                        net_elev_m
+                    );
+
+                    static const char* kPreviewColors[] = {"By Segment Type", "By Grip Scale", "By Grade [deg]"};
+                    state.track_preview_color_idx = std::clamp(state.track_preview_color_idx, 0, 2);
                     ImGui::SetNextItemWidth(180.0f);
-                    ImGui::Combo("Preview color", &state.track_preview_color_idx, kPreviewColors, 2);
+                    ImGui::Combo("Preview color", &state.track_preview_color_idx, kPreviewColors, 3);
                     if (state.track_import.has_applied_overlay) {
                         ImGui::SameLine(0.0f, 12.0f);
                         ImGui::Checkbox("Show raw import", &state.track_import.overlay_on_editor);
@@ -562,6 +617,7 @@ namespace apex {
                         bool shown_left = false;
                         bool shown_right = false;
                         const double grip_span = std::max(1e-6, stats.max_grip_scale - stats.min_grip_scale);
+                        const double grade_span = std::max(1.0, max_abs_grade_deg);
 
                         std::size_t idx = 0;
                         while (idx < geom.points.size()) {
@@ -576,7 +632,7 @@ namespace apex {
                             if (idx < geom.points.size()) {
                                 sx.push_back(geom.points[idx].x_m);
                                 sy.push_back(geom.points[idx].y_m);
-                            }  else {
+                            } else {
                                 sx.push_back(geom.end_x_m);
                                 sy.push_back(geom.end_y_m);
                             }
@@ -591,6 +647,13 @@ namespace apex {
                                     : 0.7;
                                 col = heat_color(norm, state.palette.dark_plots);
                                 lbl = "##seg_grip_" + std::to_string(seg_i);
+                            } else if (state.track_preview_color_idx == 2) {
+                                const double gr = t.segments[seg_i].grade_deg;
+                                const double norm = (max_abs_grade_deg > 1e-6)
+                                    ? std::clamp(0.5 + 0.5 * (gr / grade_span), 0.0, 1.0)
+                                    : 0.5;
+                                col = heat_color(norm, state.palette.dark_plots);
+                                lbl = "##seg_grade_" + std::to_string(seg_i);
                             } else if (stype == apexbench::SegmentType::LeftCorner) {
                                 col = state.palette.trace_long;
                                 lbl = shown_left ? ("##seg_l_" + std::to_string(seg_i)) : "Left";
@@ -628,11 +691,17 @@ namespace apex {
 
                     std::vector<double> s_vals;
                     std::vector<double> k_vals;
+                    std::vector<double> elev_vals;
+                    std::vector<double> grade_vals;
                     s_vals.reserve(geom.points.size());
                     k_vals.reserve(geom.points.size());
+                    elev_vals.reserve(geom.points.size());
+                    grade_vals.reserve(geom.points.size());
                     for (const auto& pt : geom.points) {
                         s_vals.push_back(pt.s_m);
                         k_vals.push_back(pt.curvature_1pm);
+                        elev_vals.push_back(pt.elevation_m);
+                        grade_vals.push_back(pt.grade_rad * kRadToDeg);
                     }
 
                     if (ImPlot::BeginPlot("Curvature profile (1/R)##te_curv", ImVec2(-1.0f, 165.0f))) {
@@ -642,7 +711,31 @@ namespace apex {
                             s_vals.data(),
                             k_vals.data(),
                             static_cast<int>(s_vals.size()),
-                            line_spec(state.palette.trace_df, 1.9f)
+                            line_spec(state.palette.trace_primary, 1.8f)
+                        );
+                        ImPlot::EndPlot();
+                    }
+
+                    if (ImPlot::BeginPlot("Elevation profile [m]##te_elev", ImVec2(-1.0f, 150.0f))) {
+                        ImPlot::SetupAxes("Distance [m]", "Elevation [m]");
+                        ImPlot::PlotLine(
+                            "z(s)",
+                            s_vals.data(),
+                            elev_vals.data(),
+                            static_cast<int>(s_vals.size()),
+                            line_spec(state.palette.trace_long, 2.0f)
+                        );
+                        ImPlot::EndPlot();
+                    }
+
+                    if (ImPlot::BeginPlot("Grade profile [deg]##te_grade", ImVec2(-1.0f, 125.0f))) {
+                        ImPlot::SetupAxes("Distance [m]", "Grade [deg]");
+                        ImPlot::PlotLine(
+                            "grade(s)",
+                            s_vals.data(),
+                            grade_vals.data(),
+                            static_cast<int>(s_vals.size()),
+                            line_spec(state.palette.trace_lat, 1.8f)
                         );
                         ImPlot::EndPlot();
                     }

@@ -16,10 +16,24 @@ namespace apex {
         state.comparison = {};
         const auto n = static_cast<int>(state.session.runs.size());
         if (n >= 2 && state.cand_idx >= 0 && state.cand_idx < n && state.ref_idx >= 0 && state.ref_idx < n && state.cand_idx != state.ref_idx) {
-            state.comparison = apex::compare_laps(state.session.runs[static_cast<std::size_t>(state.ref_idx)].telemetry,state.session.runs[static_cast<std::size_t>(state.cand_idx)].telemetry);
+            state.comparison = apex::compare_laps(
+                state.session.runs[static_cast<std::size_t>(state.ref_idx)].telemetry,
+                state.session.runs[static_cast<std::size_t>(state.cand_idx)].telemetry
+            );
         }
         if (!state.comparison.valid() && state.color_mode == TrackColorMode::DeltaT) {
             state.color_mode = TrackColorMode::Phase;
+        }
+        if (state.cand_idx >= 0 && state.cand_idx < n) {
+            const auto& tel = state.session.runs[static_cast<std::size_t>(state.cand_idx)].telemetry;
+            const bool can_elev = tel.has_elevation && tel.elevation_m.size() == tel.size();
+            const bool can_grade = tel.has_elevation && tel.grade_deg.size() == tel.size();
+            const bool can_thermal = tel.has_tire_thermal && tel.tire_thermal_active && tel.tire_temp_front_C.size() == tel.size() && tel.tire_temp_rear_C.size() == tel.size();
+            if ((!can_grade && state.color_mode == TrackColorMode::Grade) || (!can_elev && state.color_mode == TrackColorMode::Elevation) || (!can_thermal && state.color_mode == TrackColorMode::TireTemp)) {
+                state.color_mode = TrackColorMode::Phase;
+            } else if (state.color_mode == TrackColorMode::Grade || state.color_mode == TrackColorMode::Elevation || state.color_mode == TrackColorMode::TireTemp) {
+                state.color_mode = TrackColorMode::Phase;
+            }
         }
     }
 

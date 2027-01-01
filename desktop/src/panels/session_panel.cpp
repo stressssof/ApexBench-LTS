@@ -120,6 +120,22 @@ namespace apex {
                         row("Peak RPM / Gear", "%.0f / G%d", sum.peak_rpm, sum.max_gear_used);
                     }
                 }
+                if (sum.has_tire_thermal) {
+                    row(
+                        "Tire T F (avg/pk/end)",
+                        "%.1f / %.1f / %.1f C",
+                        sum.avg_tire_temp_front_C,
+                        sum.peak_tire_temp_front_C,
+                        sum.final_tire_temp_front_C
+                    );
+                    row(
+                        "Tire T R (avg/pk/end)",
+                        "%.1f / %.1f / %.1f C",
+                        sum.avg_tire_temp_rear_C,
+                        sum.peak_tire_temp_rear_C,
+                        sum.final_tire_temp_rear_C
+                    );
+                }
             }
             ImGui::EndTable();
         }
@@ -163,6 +179,13 @@ namespace apex {
                 if (cidx < tel.power_kW.size() && cidx < tel.energy_kWh.size()) {
                     row("Power / Energy", "%.1f kW / %.4f kWh", tel.power_kW[cidx], tel.energy_kWh[cidx]);
                 }
+            }
+            if (tel.has_elevation && cidx < tel.elevation_m.size() && cidx < tel.grade_deg.size()) {
+                row("Elev / Grade", "%.2f m / %+.1f deg", tel.elevation_m[cidx], tel.grade_deg[cidx]);
+            }
+            if (tel.has_tire_thermal && tel.tire_thermal_active && cidx < tel.tire_temp_front_C.size() && cidx < tel.tire_temp_rear_C.size() && cidx < tel.tire_grip_front_mult.size() && cidx < tel.tire_grip_rear_mult.size()) {
+                row("Tire T (F/R)", "%.1f / %.1f C", tel.tire_temp_front_C[cidx], tel.tire_temp_rear_C[cidx]);
+                row("Therm grip (F/R)", "%.3f / %.3f", tel.tire_grip_front_mult[cidx], tel.tire_grip_rear_mult[cidx]);
             }
             if (state.comparison.valid()) {
                 const double dt = apex::interpolate_at_distance(

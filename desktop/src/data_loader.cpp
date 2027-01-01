@@ -197,6 +197,13 @@ namespace apex {
             const int c_gear = find_col(cols, {"gear"});
             const int c_power = find_col(cols, {"power_kW"});
             const int c_energy = find_col(cols, {"energy_kWh"});
+            const int c_bank = find_col(cols, {"banking_deg"});
+            const int c_grade = find_col(cols, {"grade_deg"});
+            const int c_elev = find_col(cols, {"elevation_m"});
+            const int c_tt_f = find_col(cols, {"tire_temp_front_C"});
+            const int c_tt_r = find_col(cols, {"tire_temp_rear_C"});
+            const int c_tg_f = find_col(cols, {"tire_grip_front_mult"});
+            const int c_tg_r = find_col(cols, {"tire_grip_rear_mult"});
 
             if (c_s < 0 || (c_vmps < 0 && c_vkph < 0)) {
                 err = "Missing required columns (s_m, v_mps/v_kph) in " + path.filename().string();
@@ -209,6 +216,8 @@ namespace apex {
             data.has_aero = (c_df >= 0 || c_drag >= 0);
             data.has_pacejka = (c_af >= 0 || c_ar >= 0 || c_kr >= 0);
             data.has_drivetrain = (c_rpm >= 0 || c_gear >= 0 || c_power >= 0 || c_energy >= 0);
+            data.has_track_profile = (c_bank >= 0 || c_grade >= 0 || c_elev >= 0);
+            data.has_tire_thermal = (c_tt_f >= 0 || c_tt_r >= 0 || c_tg_f >= 0 || c_tg_r >= 0);
 
             std::string line;
             while (std::getline(file, line)) {
@@ -227,6 +236,20 @@ namespace apex {
                 const double glat = parse_double(row, c_glat);
                 const double glong = parse_double(row, c_glong);
                 const double gtot = (c_gtot >= 0) ? parse_double(row, c_gtot) : std::hypot(glat, glong);
+                const double bank = parse_double(row, c_bank);
+                const double grade = parse_double(row, c_grade);
+                const double elev = parse_double(row, c_elev);
+                const double tt_f = parse_double(row, c_tt_f);
+                const double tt_r = parse_double(row, c_tt_r);
+                const double tg_f = (c_tg_f >= 0) ? parse_double(row, c_tg_f) : 1.0;
+                const double tg_r = (c_tg_r >= 0) ? parse_double(row, c_tg_r) : 1.0;
+
+                if (std::abs(grade) > 1e-6 || std::abs(elev) > 1e-6) {
+                    data.has_elevation = true;
+                }
+                if (std::abs(tt_f) > 1e-6 || std::abs(tt_r) > 1e-6 || std::abs(tg_f - 1.0) > 1e-6 || std::abs(tg_r - 1.0) > 1e-6) {
+                    data.tire_thermal_active = true;
+                }
 
                 data.s_m.push_back(s);
                 data.x_m.push_back(parse_double(row, c_x));
@@ -250,6 +273,13 @@ namespace apex {
                 data.gear.push_back(parse_double(row, c_gear));
                 data.power_kW.push_back(parse_double(row, c_power));
                 data.energy_kWh.push_back(parse_double(row, c_energy));
+                data.banking_deg.push_back(bank);
+                data.grade_deg.push_back(grade);
+                data.elevation_m.push_back(elev);
+                data.tire_temp_front_C.push_back(tt_f);
+                data.tire_temp_rear_C.push_back(tt_r);
+                data.tire_grip_front_mult.push_back(tg_f);
+                data.tire_grip_rear_mult.push_back(tg_r);
 
                 if (c_t >= 0) {
                     data.time_s.push_back(parse_double(row, c_t));
@@ -317,6 +347,14 @@ namespace apex {
             s.fuel_used_L = json_num(sim, "fuel_used_L");
             s.peak_rpm = json_num(sim, "peak_rpm");
             s.max_gear_used = json_int(sim, "max_gear_used");
+            s.final_tire_temp_front_C = json_num(sim, "final_tire_temp_front_C");
+            s.final_tire_temp_rear_C = json_num(sim, "final_tire_temp_rear_C");
+            s.peak_tire_temp_front_C = json_num(sim, "peak_tire_temp_front_C");
+            s.peak_tire_temp_rear_C = json_num(sim, "peak_tire_temp_rear_C");
+            s.avg_tire_temp_front_C = json_num(sim, "avg_tire_temp_front_C");
+            s.avg_tire_temp_rear_C = json_num(sim, "avg_tire_temp_rear_C");
+            s.has_tire_thermal = (std::abs(s.final_tire_temp_front_C) > 1e-6 || std::abs(s.final_tire_temp_rear_C) > 1e-6 || std::abs(s.peak_tire_temp_front_C) > 1e-6 || std::abs(s.peak_tire_temp_rear_C) > 1e-6);
+
 
             out = std::move(s);
             return true;

@@ -30,6 +30,13 @@ namespace apex {
         std::vector<double> gear;
         std::vector<double> power_kW;
         std::vector<double> energy_kWh;
+        std::vector<double> banking_deg;
+        std::vector<double> grade_deg;
+        std::vector<double> elevation_m;
+        std::vector<double> tire_temp_front_C;
+        std::vector<double> tire_temp_rear_C;
+        std::vector<double> tire_grip_front_mult;
+        std::vector<double> tire_grip_rear_mult;
 
         std::size_t column_count = 0;
         double total_length_m = 0.0;
@@ -38,9 +45,13 @@ namespace apex {
         bool has_pacejka = false;
         bool has_wheel_loads = false;
         bool has_drivetrain = false;
+        bool has_track_profile = false;
+        bool has_elevation = false;
+        bool has_tire_thermal = false;
+        bool tire_thermal_active = false;
 
         std::size_t size() const { return s_m.size(); }
-        bool empty() const { return s_m.empty(); }
+         bool empty() const { return s_m.empty(); }
     };
 
     struct RunSummary {
@@ -67,6 +78,13 @@ namespace apex {
         double fuel_used_L = 0.0;
         double peak_rpm = 0.0;
         int max_gear_used = 0;
+        double final_tire_temp_front_C = 0.0;
+        double final_tire_temp_rear_C = 0.0;
+        double peak_tire_temp_front_C = 0.0;
+        double peak_tire_temp_rear_C = 0.0;
+        double avg_tire_temp_front_C = 0.0;
+        double avg_tire_temp_rear_C = 0.0;
+        bool has_tire_thermal = false;
     };
 
     struct RunEntry {
