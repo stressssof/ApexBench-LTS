@@ -225,6 +225,22 @@ namespace apex {
                     apexbench::validate_pacejka_axle_config(v.pacejka_front, "pacejka_front");
                     apexbench::validate_pacejka_axle_config(v.pacejka_rear, "pacejka_rear");
                 }
+                const apexbench::TireThermalConfig& th = v.tire_thermal;
+                if (!std::isfinite(th.ambient_temp_C) || !std::isfinite(th.initial_temp_front_C) || !std::isfinite(th.initial_temp_rear_C) || !std::isfinite(th.optimal_temp_C) || !std::isfinite(th.temp_window_C) || !std::isfinite(th.min_grip_factor) || !std::isfinite(th.thermal_capacity_J_per_C) || !std::isfinite(th.cooling_base_W_per_C) || !std::isfinite(th.cooling_speed_W_per_C_mps) || !std::isfinite(th.heating_coeff)) {
+                    throw std::runtime_error("tire_thermal parameters must be finite.");
+                }
+                if (th.temp_window_C <= 0.0) {
+                    throw std::runtime_error("tire_thermal.temp_window_C must be > 0.");
+                }
+                if (th.min_grip_factor <= 0.0 || th.min_grip_factor > 1.0) {
+                    throw std::runtime_error("tire_thermal.min_grip_factor must be in (0, 1].");
+                }
+                if (th.thermal_capacity_J_per_C <= 0.0) {
+                    throw std::runtime_error("tire_thermal.thermal_capacity_J_per_C must be > 0.");
+                }
+                if (th.cooling_base_W_per_C < 0.0 || th.cooling_speed_W_per_C_mps < 0.0 || th.heating_coeff < 0.0) {
+                    throw std::runtime_error("tire_thermal cooling and heating parameters must be >= 0.");
+                }
                 if (v.powertrain_mode == apexbench::PowertrainMode::TorqueCurve) {
                     const apexbench::DrivetrainModel dt = apexbench::build_drivetrain_model(v);
                     v.max_power_W = dt.peak_power_W;
@@ -494,6 +510,154 @@ namespace apex {
                     kSamples,
                     line_spec(state.palette.trace_drag, 2.0f)
                 );
+                ImPlot::EndPlot();
+            }
+        }
+
+        bool edit_tire_thermal(apexbench::TireThermalConfig& th, const AppState& state) {
+            bool changed = false;
+            ImGui::Separator();
+            ImGui::PushID("tire_thermal");
+            ImGui::TextUnformatted("Tire Thermal Model (per-axle)");
+            changed |= ImGui::Checkbox("Enable thermal model", &th.enabled);
+            if (!th.enabled) {
+                ImGui::TextColored(
+                    state.palette.muted_text,
+                    "Disabled: thermal grip multiplier stays at 1.000."
+                );
+            }
+
+            ImGui::BeginDisabled(!th.enabled);
+            if (input_double_clamped("Ambient temp [C]", th.ambient_temp_C, 1.0, 5.0, "%.1f")) {
+                th.ambient_temp_C = std::clamp(th.ambient_temp_C, -50.0, 150.0);
+                changed = true;
+            }
+            if (input_double_clamped("Initial front temp [C]", th.initial_temp_front_C, 1.0, 5.0, "%.1f")) {
+                th.initial_temp_front_C = std::clamp(th.initial_temp_front_C, -50.0, 300.0);
+                changed = true;
+            }
+            if (input_double_clamped("Initial rear temp [C]", th.initial_temp_rear_C, 1.0, 5.0, "%.1f")) {
+                th.initial_temp_rear_C = std::clamp(th.initial_temp_rear_C, -50.0, 300.0);
+                changed = true;
+            }
+            if (ImGui::SmallButton("Copy ambient -> initial temps")) {
+                th.initial_temp_front_C = th.ambient_temp_C;
+                th.initial_temp_rear_C = th.ambient_temp_C;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset thermal defaults")) {
+                const bool was_enabled = th.enabled;
+                th = apexbench::TireThermalConfig{};
+                th.enabled = was_enabled;
+                changed = true;
+            }
+
+            if (input_double_clamped("Optimal temp [C]", th.optimal_temp_C, 1.0, 5.0, "%.1f")) {
+                th.optimal_temp_C = std::clamp(th.optimal_temp_C, -20.0, 250.0);
+                changed = true;
+            }
+            if (input_double_clamped("Temp half-window [C]", th.temp_window_C, 1.0, 5.0, "%.1f")) {
+                th.temp_window_C = std::max(0.1, th.temp_window_C);
+                changed = true;
+            }
+            if (input_double_clamped("Min grip factor [-]", th.min_grip_factor, 0.01, 0.05, "%.3f")) {
+                th.min_grip_factor = std::clamp(th.min_grip_factor, 0.05, 1.0);
+                changed = true;
+            }
+            if (input_double_clamped("Thermal capacity [J/C]", th.thermal_capacity_J_per_C, 50.0, 200.0, "%.1f")) {
+                th.thermal_capacity_J_per_C = std::max(1.0, th.thermal_capacity_J_per_C);
+                changed = true;
+            }
+            if (input_double_clamped("Cooling base [W/C]", th.cooling_base_W_per_C, 0.5, 2.0, "%.2f")) {
+                th.cooling_base_W_per_C = std::max(0.0, th.cooling_base_W_per_C);
+                changed = true;
+            }
+            if (input_double_clamped("Cooling speed coeff [W/(C*m/s)]", th.cooling_speed_W_per_C_mps, 0.05, 0.2, "%.3f")) {
+                th.cooling_speed_W_per_C_mps = std::max(0.0, th.cooling_speed_W_per_C_mps);
+                changed = true;
+            }
+            if (input_double_clamped("Heating coeff [-]", th.heating_coeff, 0.005, 0.02, "%.4f")) {
+                th.heating_coeff = std::max(0.0, th.heating_coeff);
+                changed = true;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+            return changed;
+        }
+
+        void render_tire_thermal_preview(const AppState& state, const apexbench::VehicleConfig& v) {
+            const apexbench::TireThermalConfig& th = v.tire_thermal;
+            ImGui::Separator();
+            ImGui::TextUnformatted("Thermal Grip Window (Live)");
+            if (!th.enabled) {
+                ImGui::TextColored(
+                    state.palette.muted_text,
+                    "Thermal model disabled. Enable it under Tires -> Tire Thermal Model to preview the grip factor curve."
+                );
+                return;
+            }
+            if (th.temp_window_C <= 0.0 || th.min_grip_factor <= 0.0 || th.min_grip_factor > 1.0) {
+                ImGui::TextColored(state.palette.loss_text, "Invalid thermal window or min_grip_factor.");
+                return;
+            }
+
+            const double span_w = 1.4 * th.temp_window_C;
+            double t_min = std::min({
+                th.optimal_temp_C - span_w,
+                th.ambient_temp_C - 5.0,
+                th.initial_temp_front_C - 5.0,
+                th.initial_temp_rear_C - 5.0
+            });
+            double t_max = std::max({
+                th.optimal_temp_C + span_w,
+                th.ambient_temp_C + 5.0,
+                th.initial_temp_front_C + 5.0,
+                th.initial_temp_rear_C + 5.0
+            });
+            if (t_max <= t_min + 1.0) {
+                t_max = t_min + 20.0;
+            }
+
+            const int kN = 121;
+            std::vector<double> temps(static_cast<std::size_t>(kN));
+            std::vector<double> mults(static_cast<std::size_t>(kN));
+            for (int i = 0; i < kN; ++i) {
+                const double t = t_min + (t_max - t_min) * (static_cast<double>(i) / (kN - 1));
+                temps[static_cast<std::size_t>(i)] = t;
+                mults[static_cast<std::size_t>(i)] = apexbench::tire_thermal_grip_factor(th, t);
+            }
+
+            const double f_init_mult = apexbench::tire_thermal_grip_factor(th, th.initial_temp_front_C);
+            const double r_init_mult = apexbench::tire_thermal_grip_factor(th, th.initial_temp_rear_C);
+            mono_text(
+                state.mono_font,
+                "T_opt: %.1f C  |  Half-window: +/-%.1f C  |  Min grip: %.3f  |  Init mult F/R: %.3f / %.3f",
+                th.optimal_temp_C,
+                th.temp_window_C,
+                th.min_grip_factor,
+                f_init_mult,
+                r_init_mult
+            );
+
+            if (ImPlot::BeginPlot("Thermal grip factor vs Temperature##ve_therm_grip", ImVec2(-1.0f, 195.0f))) {
+                ImPlot::SetupAxes("Tire temperature [C]", "Grip multiplier [-]");
+                ImPlot::SetupLegend(ImPlotLocation_SouthEast);
+                ImPlot::PlotLine("Grip mult(T)", temps.data(), mults.data(), kN, line_spec(state.palette.trace_primary, 2.2f));
+
+                const double y_lo = std::max(0.0, th.min_grip_factor - 0.03);
+                const double y_hi = 1.02;
+                const double opt_x[2] = {th.optimal_temp_C, th.optimal_temp_C};
+                const double opt_y[2] = {y_lo, y_hi};
+                ImPlot::PlotLine("T_opt", opt_x, opt_y, 2, line_spec(state.palette.gain_text, 1.4f));
+
+                const double init_f_x[2] = {th.initial_temp_front_C, th.initial_temp_front_C};
+                const double init_f_y[2] = {y_lo, f_init_mult};
+                ImPlot::PlotLine("Init Front", init_f_x, init_f_y, 2, line_spec(state.palette.trace_alpha_f, 1.6f));
+
+                const double init_r_x[2] = {th.initial_temp_rear_C, th.initial_temp_rear_C};
+                const double init_r_y[2] = {y_lo, r_init_mult};
+                ImPlot::PlotLine("Init Rear", init_r_x, init_r_y, 2, line_spec(state.palette.trace_lat, 1.6f));
                 ImPlot::EndPlot();
             }
         }
@@ -1049,6 +1213,7 @@ namespace apex {
                             state
                         );
                     }
+                    changed |= edit_tire_thermal(v.tire_thermal, state);
                 }
 
                 if (ImGui::CollapsingHeader("Powertrain & Drivetrain", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -1281,6 +1446,7 @@ namespace apex {
                     }
                     if (ImGui::BeginTabItem("Tire Curves (Live)")) {
                         render_tire_preview_tab(state, v);
+                        render_tire_thermal_preview(state, v);
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Dynamic Aero")) {

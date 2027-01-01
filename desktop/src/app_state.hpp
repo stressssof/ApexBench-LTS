@@ -199,8 +199,9 @@ namespace apex {
         double track_add_angle_deg = 90.0;
         double track_add_grip_scale = 1.0;
         double track_add_banking_deg = 0.0;
-        int track_add_type_idx = 0;       // 0 = Straight, 1 = Left, 2 = Right
-        int track_preview_color_idx = 0;  // 0 = Type, 1 = Grip
+        double track_add_grade_deg = 0.0;
+        int track_add_type_idx = 0;       
+        int track_preview_color_idx = 0;  
         std::string track_editor_status;
         bool track_editor_status_is_error = false;
         TrackImportUiState track_import{};
