@@ -70,6 +70,20 @@ namespace apexbench {
         double E_long = -0.20;
     };
 
+    struct TireThermalConfig {
+        bool enabled = false;
+        double ambient_temp_C = 25.0;
+        double initial_temp_front_C = 25.0;
+        double initial_temp_rear_C = 25.0;
+        double optimal_temp_C = 85.0;
+        double temp_window_C = 65.0;
+        double min_grip_factor = 0.80;
+        double thermal_capacity_J_per_C = 1200.0;
+        double cooling_base_W_per_C = 8.0;
+        double cooling_speed_W_per_C_mps = 0.6;
+        double heating_coeff = 0.055;
+    };
+
     struct VehicleConfig {
         
         std::string schema_version{};
@@ -120,6 +134,8 @@ namespace apexbench {
         TireModelType tire_model = TireModelType::LinearLoadSensitive;
         PacejkaAxleConfig pacejka_front{};
         PacejkaAxleConfig pacejka_rear{};
+
+        TireThermalConfig tire_thermal{};
 
         double max_power_W = 0.0;
         double drivetrain_efficiency = 0.0;
@@ -293,6 +309,10 @@ namespace apexbench {
         double kappa_rear = 0.0;
         double understeer_angle_deg = 0.0;
         bool tire_saturated = false;
+        double tire_temp_front_C = 0.0;
+        double tire_temp_rear_C = 0.0;
+        double tire_grip_front_mult = 1.0;
+        double tire_grip_rear_mult = 1.0;
 
         double rpm = 0.0;
         int gear = 0;
@@ -345,6 +365,12 @@ namespace apexbench {
         double net_energy_kWh = 0.0;
         double final_soc = 0.0;
         double min_soc = 0.0;
+        double final_tire_temp_front_C = 0.0;
+        double final_tire_temp_rear_C = 0.0;
+        double peak_tire_temp_front_C = 0.0;
+        double peak_tire_temp_rear_C = 0.0;
+        double avg_tire_temp_front_C = 0.0;
+        double avg_tire_temp_rear_C = 0.0;
     };
 
     struct SimulationResult {

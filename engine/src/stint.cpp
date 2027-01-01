@@ -48,6 +48,7 @@ namespace apexbench {
         const TrackGeometry base_geom = discretize_track(track, cfg.target_ds_m);
         const bool track_soc = (base_vehicle.energy_mode == EnergyMode::Electric && base_vehicle.battery_capacity_kWh > 0.0);
         const bool is_fuel = (base_vehicle.energy_mode == EnergyMode::Fuel);
+        const bool track_thermal = base_vehicle.tire_thermal.enabled;
         const double min_vehicle_mass_kg = 0.5 * base_vehicle.mass_kg;
 
         StintResult out{};
@@ -59,6 +60,10 @@ namespace apexbench {
         double min_soc_stint = current_soc;
         double burned_fuel_L = 0.0;
         double lap1_time_s = 0.0;
+        double current_temp_front_C = track_thermal ? base_vehicle.tire_thermal.initial_temp_front_C : 0.0;
+        double current_temp_rear_C = track_thermal ? base_vehicle.tire_thermal.initial_temp_rear_C : 0.0;
+        double peak_temp_front_stint_C = current_temp_front_C;
+        double peak_temp_rear_stint_C = current_temp_rear_C;
 
         for (std::size_t lap_idx = 0; lap_idx < cfg.laps; ++lap_idx) {
             if (track_soc && cfg.min_soc_cutoff > 0.0 && current_soc <= cfg.min_soc_cutoff) {
@@ -76,6 +81,10 @@ namespace apexbench {
             VehicleConfig lap_vehicle = base_vehicle;
             if (track_soc) {
                 lap_vehicle.initial_soc = current_soc;
+            }
+            if (track_thermal) {
+                lap_vehicle.tire_thermal.initial_temp_front_C = current_temp_front_C;
+                lap_vehicle.tire_thermal.initial_temp_rear_C = current_temp_rear_C;
             }
             if (is_fuel && cfg.update_fuel_mass) {
                 const double fuel_mass_burned_kg = burned_fuel_L * base_vehicle.fuel_density_kg_per_L;
@@ -111,7 +120,20 @@ namespace apexbench {
             row.start_soc = track_soc ? current_soc : 0.0;
             row.end_soc = s.final_soc;
             row.min_soc = s.min_soc;
+            row.start_tire_temp_front_C = track_thermal ? current_temp_front_C : 0.0;
+            row.end_tire_temp_front_C = track_thermal ? s.final_tire_temp_front_C : 0.0;
+            row.start_tire_temp_rear_C = track_thermal ? current_temp_rear_C : 0.0;
+            row.end_tire_temp_rear_C = track_thermal ? s.final_tire_temp_rear_C : 0.0;
+            row.peak_tire_temp_front_C = track_thermal ? s.peak_tire_temp_front_C : 0.0;
+            row.peak_tire_temp_rear_C = track_thermal ? s.peak_tire_temp_rear_C : 0.0;
             out.laps.push_back(row);
+
+            if (track_thermal) {
+                current_temp_front_C = s.final_tire_temp_front_C;
+                current_temp_rear_C = s.final_tire_temp_rear_C;
+                peak_temp_front_stint_C = std::max(peak_temp_front_stint_C, s.peak_tire_temp_front_C);
+                peak_temp_rear_stint_C = std::max(peak_temp_rear_stint_C, s.peak_tire_temp_rear_C);
+            }
 
             out.total_time_s += s.lap_time_s;
             out.total_distance_m += base_geom.total_length_m;
@@ -140,6 +162,10 @@ namespace apexbench {
         out.completed_laps = out.laps.size();
         out.final_soc = current_soc;
         out.min_soc = min_soc_stint;
+        out.final_tire_temp_front_C = current_temp_front_C;
+        out.final_tire_temp_rear_C = current_temp_rear_C;
+        out.peak_tire_temp_front_C = peak_temp_front_stint_C;
+        out.peak_tire_temp_rear_C = peak_temp_rear_stint_C; 
         if (!out.laps.empty()) {
             out.lap_time_degradation_s = out.laps.back().lap_time_s - out.laps.front().lap_time_s;
         }
@@ -160,7 +186,10 @@ namespace apexbench {
 
         out << "lap,grip_multiplier,start_mass_kg,lap_time_s,delta_to_lap1_s,"
             << "avg_speed_kph,peak_lat_g,energy_kWh,regen_energy_kWh,net_energy_kWh,"
-            << "fuel_used_L,start_soc,end_soc,min_soc\n";
+            << "fuel_used_L,start_soc,end_soc,min_soc,"
+            << "start_tire_temp_front_C,end_tire_temp_front_C,"
+            << "start_tire_temp_rear_C,end_tire_temp_rear_C,"
+            << "peak_tire_temp_front_C,peak_tire_temp_rear_C\n";
         out << std::fixed << std::setprecision(6);
 
         for (const StintLapResult& r : result.laps) {
@@ -177,7 +206,13 @@ namespace apexbench {
                 << r.fuel_used_L << ','
                 << r.start_soc << ','
                 << r.end_soc << ','
-                << r.min_soc << '\n';
+                << r.min_soc << ','
+                << r.start_tire_temp_front_C << ','
+                << r.end_tire_temp_front_C << ','
+                << r.start_tire_temp_rear_C << ','
+                << r.end_tire_temp_rear_C << ','
+                << r.peak_tire_temp_front_C << ','
+                << r.peak_tire_temp_rear_C << '\n';
         }
 
         out.flush();
