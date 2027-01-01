@@ -112,10 +112,19 @@ namespace apex {
                 tel.gear.reserve(n);
                 tel.power_kW.reserve(n);
                 tel.energy_kWh.reserve(n);
+                tel.banking_deg.reserve(n);
+                tel.grade_deg.reserve(n);
+                tel.elevation_m.reserve(n);
+                tel.tire_temp_front_C.reserve(n);
+                tel.tire_temp_rear_C.reserve(n);
+                tel.tire_grip_front_mult.reserve(n);
+                tel.tire_grip_rear_mult.reserve(n);
 
                 bool any_fz = false;
                 bool any_aero = false;
                 bool any_drivetrain = false;
+                bool any_elevation = false;
+                bool any_thermal = false;
                 for (const auto& smp : result.samples) {
                     tel.s_m.push_back(smp.s_m);
                     tel.time_s.push_back(smp.time_s);
@@ -140,9 +149,15 @@ namespace apex {
                     tel.gear.push_back(static_cast<double>(smp.gear));
                     tel.power_kW.push_back(smp.power_kW);
                     tel.energy_kWh.push_back(smp.energy_kWh);
+                    tel.banking_deg.push_back(smp.banking_deg);
+                    tel.grade_deg.push_back(smp.grade_deg);
+                    tel.elevation_m.push_back(smp.elevation_m);
+                    tel.tire_temp_front_C.push_back(smp.tire_temp_front_C);
+                    tel.tire_temp_rear_C.push_back(smp.tire_temp_rear_C);
+                    tel.tire_grip_front_mult.push_back(smp.tire_grip_front_mult);
+                    tel.tire_grip_rear_mult.push_back(smp.tire_grip_rear_mult);
 
-                    if (std::abs(smp.fz_fl_N) > 0.0 || std::abs(smp.fz_fr_N) > 0.0 ||
-                        std::abs(smp.fz_rl_N) > 0.0 || std::abs(smp.fz_rr_N) > 0.0) {
+                    if (std::abs(smp.fz_fl_N) > 0.0 || std::abs(smp.fz_fr_N) > 0.0 || std::abs(smp.fz_rl_N) > 0.0 || std::abs(smp.fz_rr_N) > 0.0) {
                         any_fz = true;
                     }
                     if (std::abs(smp.downforce_N) > 0.0 || std::abs(smp.drag_N) > 0.0) {
@@ -151,15 +166,25 @@ namespace apex {
                     if (std::abs(smp.rpm) > 0.0 || smp.gear != 0 || std::abs(smp.power_kW) > 0.0 || std::abs(smp.energy_kWh) > 0.0) {
                         any_drivetrain = true;
                     }
+                    if (std::abs(smp.grade_deg) > 1e-6 || std::abs(smp.elevation_m) > 1e-6) {
+                        any_elevation = true;
+                    }
+                    if (std::abs(smp.tire_temp_front_C) > 1e-6 || std::abs(smp.tire_temp_rear_C) > 1e-6 || std::abs(smp.tire_grip_front_mult - 1.0) > 1e-6 || std::abs(smp.tire_grip_rear_mult - 1.0) > 1e-6) {
+                        any_thermal = true;
+                    }
                 }
 
-                tel.column_count = 0;  // Mark as in-memory run
+                tel.column_count = 0;
                 tel.total_length_m = geometry.total_length_m;
                 tel.lap_time_s = result.summary.lap_time_s;
                 tel.has_wheel_loads = any_fz;
                 tel.has_aero = any_aero;
                 tel.has_pacejka = (vehicle.tire_model == apexbench::TireModelType::PacejkaCombined);
                 tel.has_drivetrain = any_drivetrain;
+                tel.has_track_profile = true;
+                tel.has_elevation = any_elevation;
+                tel.has_tire_thermal = true;
+                tel.tire_thermal_active = vehicle.tire_thermal.enabled || any_thermal;
 
                 const auto& sim = result.summary;
                 RunSummary sum{};
@@ -186,6 +211,12 @@ namespace apex {
                 sum.fuel_used_L = sim.fuel_used_L;
                 sum.peak_rpm = sim.peak_rpm;
                 sum.max_gear_used = sim.max_gear_used;
+                sum.final_tire_temp_front_C = sim.final_tire_temp_front_C;
+                sum.peak_tire_temp_front_C = sim.peak_tire_temp_front_C;
+                sum.peak_tire_temp_rear_C = sim.peak_tire_temp_rear_C;
+                sum.avg_tire_temp_front_C = sim.avg_tire_temp_front_C;
+                sum.avg_tire_temp_rear_C = sim.avg_tire_temp_rear_C;
+                sum.has_tire_thermal = vehicle.tire_thermal.enabled || std::abs(sim.final_tire_temp_front_C) > 1e-6 || std::abs(sim.final_tire_temp_rear_C) > 1e-6 || std::abs(sim.peak_tire_temp_front_C) > 1e-6 || std::abs(sim.peak_tire_temp_rear_C) > 1e-6;
 
                 RunEntry run{};
                 run.key = key;
