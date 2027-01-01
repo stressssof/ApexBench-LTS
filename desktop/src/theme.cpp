@@ -70,7 +70,7 @@ namespace apex {
             ImPlot::StyleColorsLight(&p);
             ImVec4* pc = p.Colors;
             pc[ImPlotCol_FrameBg] = rgba(255, 255, 255);
-            pc[ImPlotCol_PlotBg] = rgba(255, 255, 255);
+            pc[ImPlotCol_PlotBg] = rgba(248, 250, 252);
             pc[ImPlotCol_PlotBorder] = rgba(145, 152, 164);
             pc[ImPlotCol_LegendBg] = rgba(255, 255, 255, 0.94f);
             pc[ImPlotCol_LegendBorder] = rgba(180, 186, 196);

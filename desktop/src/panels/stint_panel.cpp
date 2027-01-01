@@ -483,9 +483,11 @@ namespace apex {
         if (!ui.status.empty()) {
             ImGui::Spacing();
             const ImVec4 col = ui.status_is_error
-                ? ImVec4(0.95f, 0.35f, 0.35f, 1.0f)
-                : ImVec4(0.35f, 0.85f, 0.50f, 1.0f);
+                ? state.palette.loss_text
+                : state.palette.gain_text;
+            ImGui::PushStyleColor(ImGuiCol_Text, col);
             ImGui::TextWrapped("%s", ui.status.c_str());
+            ImGui::PopStyleColor();
             if (ui.status_is_error) {
                 ImGui::TextColored(col, "Check parameters / sources.");
             }
