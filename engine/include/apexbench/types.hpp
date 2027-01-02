@@ -175,6 +175,7 @@ namespace apexbench {
         double initial_soc = 1.0;
         double regen_max_power_W = 0.0;
         double regen_efficiency = 0.80;
+        double regen_bias_front = -1.0;
 
     };
 
@@ -392,7 +393,11 @@ namespace apexbench {
         int max_gear_used = 0;
         std::size_t shift_events = 0;
         double total_shift_time_s = 0.0;
+        double front_brake_limit_fraction = 0.0;
+        double rear_brake_limit_fraction = 0.0;
         double regen_energy_kWh = 0.0;
+        double regen_energy_front_kWh = 0.0;
+        double regen_energy_rear_kWh = 0.0;
         double net_energy_kWh = 0.0;
         double final_soc = 0.0;
         double min_soc = 0.0;

@@ -98,6 +98,7 @@ namespace apexbench {
             double initial_soc = 1.0;
             double regen_max_power_W = 0.0;
             double regen_efficiency = 0.80;
+            double regen_bias_front = -1.0;
             TireThermalConfig tire_thermal{};
 
         };
@@ -185,6 +186,7 @@ namespace apexbench {
             p.initial_soc = v.initial_soc;
             p.regen_max_power_W = v.regen_max_power_W;
             p.regen_efficiency = v.regen_efficiency;
+            p.regen_bias_front = v.regen_bias_front;
             p.wheel_power_W = v.max_power_W * v.drivetrain_efficiency;
             p.max_speed_mps = (v.powertrain_mode == PowertrainMode::TorqueCurve)
                 ? std::min(v.max_speed_mps, p.drivetrain.redline_speed_mps)
@@ -647,7 +649,16 @@ namespace apexbench {
             return cap_front + cap_rear;
         }
 
-        double bias_limited_brake_cap_N(
+        struct BrakeCapResult {
+            double total_cap_N = 0.0;
+            double limit_from_front_N = 0.0;
+            double limit_from_rear_N = 0.0;
+            double cap_front_axle_N = 0.0;
+            double cap_rear_axle_N = 0.0;
+            bool front_limited = false;
+        };
+
+        BrakeCapResult compute_brake_cap(
             const PhysicsParams& p,
             const WheelLoads& wl,
             const AxleUtilization& rho,
@@ -655,24 +666,29 @@ namespace apexbench {
         ) {
             const bool is_pacejka = (p.tire_model == TireModelType::PacejkaCombined);
             const double cap_front = is_pacejka
-                ? pacejka_axle_cap_from_rho_N(
-                    p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip.front, false
-                )
-                : axle_long_cap_N(
-                    p, p.mu_brake, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip.front
-                );
-
+                ? pacejka_axle_cap_from_rho_N(p.pacejka_front, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip.front, false)
+                : axle_long_cap_N(p, p.mu_brake, wl.fz_fl_N, wl.fz_fr_N, rho.front, grip.front);
             const double cap_rear = is_pacejka
-                ? pacejka_axle_cap_from_rho_N(
-                    p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip.rear, false
-                )
-                : axle_long_cap_N(
-                    p, p.mu_brake, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip.rear
-                );
+                ? pacejka_axle_cap_from_rho_N(p.pacejka_rear, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip.rear, false)
+                : axle_long_cap_N(p, p.mu_brake, wl.fz_rl_N, wl.fz_rr_N, rho.rear, grip.rear);
 
-            const double limit_from_front = cap_front / p.brake_bias_front;
-            const double limit_from_rear = cap_rear / (1.0 - p.brake_bias_front);
-            return std::min (limit_from_front, limit_from_rear);
+            BrakeCapResult out{};
+            out.cap_front_axle_N = cap_front;
+            out.cap_rear_axle_N = cap_rear;
+            out.limit_from_front_N = cap_front / p.brake_bias_front;
+            out.limit_from_rear_N = cap_rear / (1.0 - p.brake_bias_front);
+            out.total_cap_N = std::min(out.limit_from_front_N, out.limit_from_rear_N);
+            out.front_limited = (out.limit_from_front_N <= out.limit_from_rear_N);
+            return out;
+        }
+
+        double bias_limited_brake_cap_N(
+            const PhysicsParams& p,
+            const WheelLoads& wl,
+            const AxleUtilization& rho,
+            const GripPair& grip
+        ) {
+            return compute_brake_cap(p, wl, rho, grip).total_cap_N;
         };
 
 
@@ -1392,10 +1408,14 @@ namespace apexbench {
         double cumulative_energy_kWh = 0.0;
         double cumulative_fuel_L = 0.0;
         double cumulative_regen_kWh = 0.0;
+        double cumulative_regen_front_kWh = 0.0;
+        double cumulative_regen_rear_kWh = 0.0;
+        double front_brake_limit_dist_m = 0.0;
+        double rear_brake_limit_dist_m = 0.0;
         const bool track_soc = (p.energy_mode == EnergyMode::Electric && p.battery_capacity_kWh > 0.0);
         double current_soc = track_soc ? p.initial_soc : 0.0;
         double min_soc = current_soc;
-        const double regen_axle_share = (p.drive_layout == DriveLayout::Rwd) ? (1.0 - p.brake_bias_front) : (p.drive_layout == DriveLayout::Fwd) ? p.brake_bias_front : 1.0;
+        
 
 
         SimulationSummary summary{};
@@ -1492,15 +1512,22 @@ namespace apexbench {
                     }
                     summary.total_shift_time_s += node_shift_time_s[i];
             }
+            BrakeCapResult node_brake_cap{};
+            bool has_node_brake_cap = false;
 
             if (is_shifting) {
                 throttle = 0.0;
                 brake = 0.0;
                 phase = "shifting";
             } else if (fx_tire_N < -1.0) {
-                const double max_brake_N = use_lt
-                    ? bias_limited_brake_cap_N(p, wl, rho, g_pair)
-                    : pm_tire_brake_limit_N(p, v, abs_k, g_pair.avg(), pt.banking_rad, pt.grade_rad);
+                double max_brake_N = 0.0;
+                if (use_lt) {
+                    node_brake_cap = compute_brake_cap(p, wl, rho, g_pair);
+                    has_node_brake_cap = true;
+                    max_brake_N = node_brake_cap.total_cap_N;
+                } else {
+                    max_brake_N = pm_tire_brake_limit_N(p, v, abs_k, g_pair.avg(), pt.banking_rad, pt.grade_rad);
+                }
                 brake = (max_brake_N > 1e-6)
                     ? std::clamp(-fx_tire_N / max_brake_N, 0.0, 1.0)
                     : 1.0;
@@ -1673,19 +1700,58 @@ namespace apexbench {
                     cumulative_energy_kWh += shaft_kWh;
                 }
             } else if (has_interval && p.energy_mode == EnergyMode::Electric && p.regen_max_power_W > 0.0 && !is_shifting && fx_tire_N < -1.0 && pt.ds_m > 0.0 && dt_s > 0.0) {
-                const double wheel_regen_J = (-fx_tire_N) * regen_axle_share * pt.ds_m;
-                const double batt_regen_raw_J = wheel_regen_J * p.drivetrain_efficiency * p.regen_efficiency;
-                const double batt_regen_cap_J = p.regen_max_power_W * dt_s;
-                double regen_kWh = std::min(batt_regen_raw_J, batt_regen_cap_J) / 3.6e6;
+                double cap_share_f = 0.0;
+                double cap_share_r = 0.0;
+                bool enable_f = false;
+                bool enable_r = false;
+                if (p.regen_bias_front >= 0.0) {
+                    cap_share_f = p.regen_bias_front;
+                    cap_share_r = 1.0 - p.regen_bias_front;
+                    enable_f = (cap_share_f > 0.0);
+                    enable_r = (cap_share_r > 0.0);
+                } else if (p.drive_layout == DriveLayout::Fwd) {
+                    cap_share_f = 1.0;
+                    enable_f = true;
+                } else if (p.drive_layout == DriveLayout::Rwd) {
+                    cap_share_r = 1.0;
+                    enable_r = true;
+                } else {
+                    cap_share_f = p.brake_bias_front;
+                    cap_share_r = 1.0 - p.brake_bias_front;
+                    enable_f = true;
+                    enable_r = true;
+                }
+
+                double fx_brake_f_N = (-fx_tire_N) * p.brake_bias_front;
+                double fx_brake_r_N = (-fx_tire_N) * (1.0 - p.brake_bias_front);
+                if (has_node_brake_cap) {
+                    fx_brake_f_N = std::min(fx_brake_f_N, node_brake_cap.cap_front_axle_N);
+                    fx_brake_r_N = std::min(fx_brake_r_N, node_brake_cap.cap_rear_axle_N);
+                }
+
+                const double eff = p.drivetrain_efficiency * p.regen_efficiency;
+                const double regen_f_J = enable_f
+                    ? std::min(fx_brake_f_N * pt.ds_m * eff, p.regen_max_power_W * cap_share_f * dt_s)
+                    : 0.0;
+                const double regen_r_J = enable_r
+                    ? std::min(fx_brake_r_N * pt.ds_m * eff, p.regen_max_power_W * cap_share_r * dt_s)
+                    : 0.0;
+
+                double regen_f_kWh = regen_f_J / 3.6e6;
+                double regen_r_kWh = regen_r_J / 3.6e6;
+                double regen_kWh = regen_f_kWh + regen_r_kWh;
                 if (track_soc) {
                     const double headroom_kWh = std::max(0.0, (1.0 - current_soc) * p.battery_capacity_kWh);
-                    regen_kWh = std::min(regen_kWh, headroom_kWh);
-                    current_soc = std::clamp(
-                        current_soc + regen_kWh / p.battery_capacity_kWh,
-                        0.0,
-                        1.0
-                    );
+                    if (regen_kWh > headroom_kWh && regen_kWh > 0.0) {
+                        const double scale = headroom_kWh / regen_kWh;
+                        regen_f_kWh *= scale;
+                        regen_r_kWh *= scale;
+                        regen_kWh = regen_f_kWh + regen_r_kWh;
+                    }
+                    current_soc = std::clamp(current_soc + regen_kWh / p.battery_capacity_kWh, 0.0, 1.0);
                 }
+                cumulative_regen_front_kWh += regen_f_kWh;
+                cumulative_regen_rear_kWh += regen_r_kWh;
                 cumulative_regen_kWh += regen_kWh;
             }
             sample.energy_kWh = cumulative_energy_kWh;
@@ -1783,6 +1849,13 @@ namespace apexbench {
                 total_dist_m += pt.ds_m;
                 if (phase == "braking") {
                     brake_dist_m += pt.ds_m;
+                    if (has_node_brake_cap) {
+                        if (node_brake_cap.front_limited) {
+                            front_brake_limit_dist_m += pt.ds_m;
+                        } else {
+                            rear_brake_limit_dist_m += pt.ds_m;
+                        }
+                    }
                 } else if (phase == "corner_limit") {
                     corner_dist_m += pt.ds_m;
                     if (sample.rho_y_front >= sample.rho_y_rear) {
@@ -1808,6 +1881,8 @@ namespace apexbench {
         summary.min_speed_kph = summary.min_speed_mps * 3.6;
         summary.total_energy_kWh = cumulative_energy_kWh;
         summary.regen_energy_kWh = cumulative_regen_kWh;
+        summary.regen_energy_front_kWh = cumulative_regen_front_kWh;
+        summary.regen_energy_rear_kWh = cumulative_regen_rear_kWh;
         summary.net_energy_kWh = cumulative_energy_kWh - cumulative_regen_kWh;
         summary.final_soc = current_soc;
         summary.min_soc = min_soc;
@@ -1825,6 +1900,8 @@ namespace apexbench {
         if (total_dist_m > 0.0) {
             summary.accel_fraction = accel_dist_m / total_dist_m;
             summary.braking_fraction = brake_dist_m / total_dist_m;
+            summary.front_brake_limit_fraction = front_brake_limit_dist_m / total_dist_m;
+            summary.rear_brake_limit_fraction = rear_brake_limit_dist_m / total_dist_m;
             summary.corner_limit_fraction = corner_dist_m / total_dist_m;
             summary.understeer_limit_fraction = understeer_dist_m / total_dist_m;
             summary.oversteer_limit_fraction = oversteer_dist_m / total_dist_m;

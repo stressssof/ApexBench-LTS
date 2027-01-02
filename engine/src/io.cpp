@@ -637,6 +637,7 @@ namespace apexbench {
             v.initial_soc = optional_double(en, "initial_soc", 1.0, e_ctx);
             v.regen_max_power_W = optional_double(en, "regen_max_power_W", 0.0, e_ctx);
             v.regen_efficiency = optional_double(en, "regen_efficiency", 0.80, e_ctx);
+            v.regen_bias_front = optional_double(en, "regen_bias_front", -1.0, e_ctx);
         }
 
         if (v.powertrain_mode == PowertrainMode::ConstantPower) {
@@ -795,6 +796,9 @@ namespace apexbench {
         if (vehicle.regen_max_power_W > 0.0 || std::abs(vehicle.regen_efficiency - 0.80) > 1e-12) {
             energy_json["regen_max_power_W"] = vehicle.regen_max_power_W;
             energy_json["regen_efficiency"] = vehicle.regen_efficiency;
+        }
+        if (vehicle.regen_bias_front >= 0.0) {
+            energy_json["regen_bias_front"] = vehicle.regen_bias_front;
         }
         powertrain["energy"] = energy_json;
 
@@ -1185,12 +1189,16 @@ namespace apexbench {
                 {"tire_saturated_events", sim.tire_saturated_events},
                 {"accel_fraction", sim.accel_fraction},
                 {"braking_fraction", sim.braking_fraction},
+                {"front_brake_limit_fraction", sim.front_brake_limit_fraction},
+                {"rear_brake_limit_fraction", sim.rear_brake_limit_fraction},
                 {"corner_limit_fraction", sim.corner_limit_fraction},
                 {"understeer_limit_fraction", sim.understeer_limit_fraction},
                 {"oversteer_limit_fraction", sim.oversteer_limit_fraction},
                 {"top_speed_fraction", sim.top_speed_fraction},
                 {"total_energy_kWh", sim.total_energy_kWh},
                 {"regen_energy_kWh", sim.regen_energy_kWh},
+                {"regen_energy_front_kWh", sim.regen_energy_front_kWh},
+                {"regen_energy_rear_kWh", sim.regen_energy_rear_kWh},
                 {"net_energy_kWh", sim.net_energy_kWh},
                 {"final_soc", sim.final_soc},
                 {"min_soc", sim.min_soc},

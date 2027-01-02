@@ -377,4 +377,25 @@ if(BUILD_TESTING)
         COMMAND apexbench_roll_stiffness_lltd_tests
     )
 
+    add_executable(apexbench_brake_regen_axle_tests
+        tests/test_brake_regen_axle.cpp
+    )
+
+    target_link_libraries(apexbench_brake_regen_axle_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_brake_regen_axle_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_brake_regen_axle_tests)
+
+    add_test(
+        NAME apexbench_brake_regen_axle
+        COMMAND apexbench_brake_regen_axle_tests
+    )
+
 endif()
