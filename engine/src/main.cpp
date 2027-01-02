@@ -26,6 +26,9 @@ namespace {
         apexbench::SolverModel model = apexbench::SolverModel::LoadTransfer;
         double target_ds_m = 1.0;
         bool show_help = false;
+        bool thermal_converge = false;
+        int thermal_max_laps = 15;
+        double thermal_tol_C = 0.25;
     };
 
     double parse_positive_double(const std::string& raw, const std::string& flag) {
@@ -33,6 +36,15 @@ namespace {
         const double value = std::stod(raw, &consumed);
         if (consumed != raw.size() || !std::isfinite(value) || value <= 0.0) {
             throw std::runtime_error("Valor invalido para " + flag + ": " + raw);
+        }
+        return value;
+    }
+
+    int parse_positive_int(const std::string& raw, const std::string& flag) {
+        std::size_t consumed = 0;
+        const int value = std::stoi(raw, &consumed);
+        if (consumed != raw.size() || value <= 0) {
+            throw std::runtime_error("Valor entero positivo invalido para " + flag + ": '" + raw + "'");
         }
         return value;
     }
@@ -58,6 +70,10 @@ namespace {
                 opts.show_help = true;
                 return opts;
             }
+            if (arg == "--thermal-converge") {
+                opts.thermal_converge = true;
+                continue;
+            }
             if (i + 1 >= argc) {
                 throw std::runtime_error("Falta el valor para la opcion: " + arg);
             }
@@ -79,6 +95,10 @@ namespace {
                 opts.out_json = val;
             } else if (arg == "--export-tire-curve") {
                 opts.export_tire_curve = val;
+            } else if (arg == "--thermal-max-laps") {
+                opts.thermal_max_laps = parse_positive_int(val, arg);
+            } else if (arg == "--thermal-tol") {
+                opts.thermal_tol_C = parse_positive_double(val, arg);
             } else {
                 throw std::runtime_error("Opcion desconocida: " + arg);
             }
@@ -101,6 +121,9 @@ namespace {
             << "  --out-telemetry <ruta>  CSV de telemetria LTS (default: output/telemetry.csv)\n"
             << "  --out-json <ruta>       JSON de resumen (default: output/summary.json)\n"
             << "  --export-tire-curve <ruta>  CSV de curvas Pacejka (requiere pacejka_combined)\n"
+            << "  --thermal-converge      Converge temperatura inicial/final entre vueltas (flying lap)\n"
+            << "  --thermal-max-laps <N>  Maximo de vueltas para convergencia termica (default: 15)\n"
+            << "  --thermal-tol <C>       Tolerancia |T_end - T_start| en C (default: 0.25)\n"
             << "  --help, -h              Muestra esta ayuda\n"
             << "\nSubcomandos:\n"
             << "  sweep     Barrido parametrico 1D (--help para opciones)\n"
@@ -148,7 +171,13 @@ int main(int argc, char* argv[]) {
         }
         const apexbench::TrackConfig track = apexbench::load_track_json(opts.track_path);
         const apexbench::TrackGeometry geometry = apexbench::discretize_track(track, opts.target_ds_m);
-        const apexbench::SimulationResult result = apexbench::solve_lap(vehicle, track, geometry, opts.model);
+        
+        apexbench::ThermalConvergenceOptions thermal_opts{};
+        thermal_opts.max_laps = opts.thermal_max_laps;
+        thermal_opts.temp_tol_C = opts.thermal_tol_C;
+        const apexbench::SimulationResult result = opts.thermal_converge
+            ? apexbench::solve_lap_thermal_converged(vehicle, track, geometry, opts.model, thermal_opts)
+            : apexbench::solve_lap(vehicle, track, geometry, opts.model);
 
         apexbench::write_track_csv(opts.out_csv, geometry);
         apexbench::write_telemetry_csv(opts.out_telemetry, result);
@@ -181,6 +210,10 @@ int main(int argc, char* argv[]) {
         std::cout << "Pico G acc/fr : +" << sim.peak_accel_g << " / -" << sim.peak_brake_g << " G\n";
         std::cout << "Carga rueda   : min " << sim.min_wheel_load_N << " N  /  max " << sim.max_wheel_load_N << " N  (lift: " << sim.wheel_lift_events << " nodos)\n";
         std::cout << "Balance curva : subviraje " << (sim.understeer_limit_fraction * 100.0) << " % / sobreviraje " << (sim.oversteer_limit_fraction * 100.0) << " %\n";
+        if (opts.model == apexbench::SolverModel::LoadTransfer && sim.braking_fraction > 0.0) {
+            std::cout << "Limite frenada: del " << (sim.front_brake_limit_fraction * 100.0)
+                      << " % / tras " << (sim.rear_brake_limit_fraction * 100.0) << " %\n";
+        }
         if (vehicle.tire_model == apexbench::TireModelType::PacejkaCombined) {
             std::cout << "Pacejka picos : |aF| " << sim.max_abs_alpha_front_deg
                       << " deg / |aR| " << sim.max_abs_alpha_rear_deg
@@ -196,13 +229,26 @@ int main(int argc, char* argv[]) {
             std::cout << std::setprecision(4)
                       << "Energia EV    : bruta " << sim.total_energy_kWh
                       << " kWh / regen " << sim.regen_energy_kWh
-                      << " kWh / neta " << sim.net_energy_kWh << " kWh";
+                      << " kWh (F " << sim.regen_energy_front_kWh
+                      << " / R " << sim.regen_energy_rear_kWh << ")"
+                      << " / neta " << sim.net_energy_kWh << " kWh";
             if (vehicle.battery_capacity_kWh > 0.0) {
                 std::cout << std::setprecision(2)
                           << "  (SOC " << (sim.final_soc * 100.0)
                           << " %, min " << (sim.min_soc * 100.0) << " %)";
             }
             std::cout << '\n';
+        }
+        if (vehicle.tire_thermal.enabled) {
+            std::cout << std::setprecision(1)
+                      << "Termico F/R   : end " << sim.final_tire_temp_front_C << " / " << sim.final_tire_temp_rear_C
+                      << " C | pk " << sim.peak_tire_temp_front_C << " / " << sim.peak_tire_temp_rear_C << " C";
+            if (opts.thermal_converge) {
+                std::cout << " | " << (sim.thermal_converged ? "convergio" : "no convergio")
+                          << " en " << sim.thermal_lap_iterations << " vueltas"
+                          << " (dT=" << std::setprecision(3) << sim.thermal_lap_delta_C << " C)";
+            }
+            std::cout << std::setprecision(2) << '\n';
         }
         std::cout << "Telemetria    : " << opts.out_telemetry.string() << '\n';
         std::cout << "Resumen JSON  : " << opts.out_json.string() << '\n';

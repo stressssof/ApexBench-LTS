@@ -316,6 +316,27 @@ namespace apexbench {
             if (v.heave_stiffness_rear_Npm > 0.0 && v.ride_height_rear_static_m < v.min_ride_height_m) {
                 throw std::runtime_error(context + ": ride_height_rear_static_m debe ser >= min_ride_height_m");
             }
+            if (!std::isfinite(v.wheel_rate_front_Npm) || !std::isfinite(v.wheel_rate_rear_Npm) || !std::isfinite(v.arb_roll_stiffness_front_Nmprad) || !std::isfinite(v.arb_roll_stiffness_rear_Nmprad) || !std::isfinite(v.roll_center_front_m) || !std::isfinite(v.roll_center_rear_m)) {
+                throw std::runtime_error(context + " [suspension]: parametros de rolido/ARB deben ser finitos");
+            }
+            if (v.wheel_rate_front_Npm < 0.0 || v.wheel_rate_rear_Npm < 0.0 || v.arb_roll_stiffness_front_Nmprad < 0.0 || v.arb_roll_stiffness_rear_Nmprad < 0.0 || v.roll_center_front_m < 0.0 || v.roll_center_rear_m < 0.0) {
+                throw std::runtime_error(context + " [suspension]: wheel_rate, arb_roll_stiffness y roll_center deben ser >= 0");
+            }
+            if (v.use_roll_stiffness_lltd) {
+                const double kf = front_roll_stiffness_Nmprad(v);
+                const double kr = rear_roll_stiffness_Nmprad(v);
+                if (kf <= 0.0 || kr <= 0.0) {
+                    throw std::runtime_error(context + " [suspension]: use_roll_stiffness_lltd requiere rigidez de rolido > 0 en ambos ejes");
+                }
+                const double h_ra = roll_axis_height_at_cg_m(v);
+                if (h_ra > v.cg_height_m) {
+                    throw std::runtime_error(context + " [suspension]: la altura del eje de rolido en el CG no puede superar cg_height_m");
+                }
+                const double lltd_eff = effective_lltd_front(v);
+                if (!std::isfinite(lltd_eff) || lltd_eff <= 0.0 || lltd_eff >= 1.0) {
+                    throw std::runtime_error(context + " [suspension]: el lltd_front derivado debe quedar en (0, 1)");
+                }
+            }
             if (v.cl_min < 0.0 || v.cl_min > v.cl_max || v.cl < v.cl_min || v.cl > v.cl_max) {
                 throw std::runtime_error(context + ": limites [cl_min, cl_max] invalidos o cl fuera de rango");
             }
@@ -404,6 +425,7 @@ namespace apexbench {
         v.front_weight_dist = require_double(j, "front_weight_dist", context);
         v.track_front_m = require_double(j, "track_front_m", context);
         v.track_rear_m = require_double(j, "track_rear_m", context);
+        
 
         v.lltd_front = v.front_weight_dist;
         v.brake_bias_front = 0.66;
@@ -428,6 +450,23 @@ namespace apexbench {
             v.min_ride_height_m = optional_double(susp, "min_ride_height_m", 0.0, susp_ctx);
             v.heave_stiffness_front_Npm = optional_double(susp, "heave_stiffness_front_Npm", 0.0, susp_ctx);
             v.heave_stiffness_rear_Npm = optional_double(susp, "heave_stiffness_rear_Npm", 0.0, susp_ctx);
+
+            v.wheel_rate_front_Npm = optional_double(susp, "wheel_rate_front_Npm", 0.0, susp_ctx);
+            v.wheel_rate_rear_Npm = optional_double(susp, "wheel_rate_rear_Npm", 0.0, susp_ctx);
+            v.arb_roll_stiffness_front_Nmprad = optional_double(susp, "arb_roll_stiffness_front_Nmprad", 0.0, susp_ctx);
+            v.arb_roll_stiffness_rear_Nmprad = optional_double(susp, "arb_roll_stiffness_rear_Nmprad", 0.0, susp_ctx);
+            v.roll_center_front_m = optional_double(susp, "roll_center_front_m", 0.0, susp_ctx);
+            v.roll_center_rear_m = optional_double(susp, "roll_center_rear_m", 0.0, susp_ctx);
+
+            const bool has_roll_inputs = v.wheel_rate_front_Npm > 0.0 || v.wheel_rate_rear_Npm > 0.0 || v.arb_roll_stiffness_front_Nmprad > 0.0 || v.arb_roll_stiffness_rear_Nmprad > 0.0;
+            if (susp.contains("use_roll_stiffness_lltd")) {
+                if (!susp.at("use_roll_stiffness_lltd").is_boolean()) {
+                    throw std::runtime_error(susp_ctx + ": 'use_roll_stiffness_lltd' debe ser booleano");
+                }
+                v.use_roll_stiffness_lltd = susp.at("use_roll_stiffness_lltd").get<bool>();
+            } else {
+                v.use_roll_stiffness_lltd = has_roll_inputs;
+            }
         }
 
         const std::string aero_ctx = context + " [aero]";
@@ -598,6 +637,7 @@ namespace apexbench {
             v.initial_soc = optional_double(en, "initial_soc", 1.0, e_ctx);
             v.regen_max_power_W = optional_double(en, "regen_max_power_W", 0.0, e_ctx);
             v.regen_efficiency = optional_double(en, "regen_efficiency", 0.80, e_ctx);
+            v.regen_bias_front = optional_double(en, "regen_bias_front", -1.0, e_ctx);
         }
 
         if (v.powertrain_mode == PowertrainMode::ConstantPower) {
@@ -757,6 +797,9 @@ namespace apexbench {
             energy_json["regen_max_power_W"] = vehicle.regen_max_power_W;
             energy_json["regen_efficiency"] = vehicle.regen_efficiency;
         }
+        if (vehicle.regen_bias_front >= 0.0) {
+            energy_json["regen_bias_front"] = vehicle.regen_bias_front;
+        }
         powertrain["energy"] = energy_json;
 
         OrderedJson root = {
@@ -773,14 +816,35 @@ namespace apexbench {
                 {"brake_bias_front", vehicle.brake_bias_front}
             }}
         };
-        if (vehicle.heave_stiffness_front_Npm > 0.0 || vehicle.heave_stiffness_rear_Npm > 0.0) {
-            root["suspension"] = OrderedJson{
-                {"ride_height_front_static_m", vehicle.ride_height_front_static_m},
-                {"ride_height_rear_static_m", vehicle.ride_height_rear_static_m},
-                {"min_ride_height_m", vehicle.min_ride_height_m},
-                {"heave_stiffness_front_Npm", vehicle.heave_stiffness_front_Npm},
-                {"heave_stiffness_rear_Npm", vehicle.heave_stiffness_rear_Npm}
-            };
+        const bool has_heave = (vehicle.heave_stiffness_front_Npm > 0.0 || vehicle.heave_stiffness_rear_Npm > 0.0);
+        const bool has_roll = (
+            vehicle.use_roll_stiffness_lltd || 
+            vehicle.wheel_rate_front_Npm > 0.0 ||
+            vehicle.wheel_rate_rear_Npm > 0.0 ||
+            vehicle.arb_roll_stiffness_front_Nmprad > 0.0 ||
+            vehicle.arb_roll_stiffness_rear_Nmprad > 0.0 ||
+            vehicle.roll_center_front_m > 0.0 ||
+            vehicle.roll_center_rear_m > 0.0
+        );
+        if (has_heave || has_roll) {
+            OrderedJson susp = OrderedJson::object();
+            if (has_heave) {
+                susp["ride_height_front_static_m"] = vehicle.ride_height_front_static_m;
+                susp["ride_height_rear_static_m"] = vehicle.ride_height_rear_static_m;
+                susp["min_ride_height_m"] = vehicle.min_ride_height_m;
+                susp["heave_stiffness_front_Npm"] = vehicle.heave_stiffness_front_Npm;
+                susp["heave_stiffness_rear_Npm"] = vehicle.heave_stiffness_rear_Npm;
+            }
+            if (has_roll) {
+                susp["use_roll_stiffness_lltd"] = vehicle.use_roll_stiffness_lltd;
+                susp["wheel_rate_front_Npm"] = vehicle.wheel_rate_front_Npm;
+                susp["wheel_rate_rear_Npm"] = vehicle.wheel_rate_rear_Npm;
+                susp["arb_roll_stiffness_front_Nmprad"] = vehicle.arb_roll_stiffness_front_Nmprad;
+                susp["arb_roll_stiffness_rear_Nmprad"] = vehicle.arb_roll_stiffness_rear_Nmprad;
+                susp["roll_center_front_m"] = vehicle.roll_center_front_m;
+                susp["roll_center_rear_m"] = vehicle.roll_center_rear_m;
+            }
+            root["suspension"] = susp;
         }
         root["aero"] = aero;
         root["tires"] = tires;
@@ -1075,7 +1139,8 @@ namespace apexbench {
                 {"mass_kg", vehicle.mass_kg},
                 {"max_power_W", vehicle.max_power_W},
                 {"drive_layout", drive_layout_to_string(vehicle.drive_layout)},
-                {"lltd_front", vehicle.lltd_front},
+                {"lltd_front", effective_lltd_front(vehicle)},
+                {"lltd_source", vehicle.use_roll_stiffness_lltd ? "roll_stiffness" : "manual"},
                 {"brake_bias_front", vehicle.brake_bias_front},
                 {"mu_lat", vehicle.mu_lat},
                 {"mu_long_accel", vehicle.mu_long_accel},
@@ -1124,12 +1189,16 @@ namespace apexbench {
                 {"tire_saturated_events", sim.tire_saturated_events},
                 {"accel_fraction", sim.accel_fraction},
                 {"braking_fraction", sim.braking_fraction},
+                {"front_brake_limit_fraction", sim.front_brake_limit_fraction},
+                {"rear_brake_limit_fraction", sim.rear_brake_limit_fraction},
                 {"corner_limit_fraction", sim.corner_limit_fraction},
                 {"understeer_limit_fraction", sim.understeer_limit_fraction},
                 {"oversteer_limit_fraction", sim.oversteer_limit_fraction},
                 {"top_speed_fraction", sim.top_speed_fraction},
                 {"total_energy_kWh", sim.total_energy_kWh},
                 {"regen_energy_kWh", sim.regen_energy_kWh},
+                {"regen_energy_front_kWh", sim.regen_energy_front_kWh},
+                {"regen_energy_rear_kWh", sim.regen_energy_rear_kWh},
                 {"net_energy_kWh", sim.net_energy_kWh},
                 {"final_soc", sim.final_soc},
                 {"min_soc", sim.min_soc},
@@ -1138,6 +1207,9 @@ namespace apexbench {
                 {"final_tire_temp_rear_C", sim.final_tire_temp_rear_C},
                 {"peak_tire_temp_front_C", sim.peak_tire_temp_front_C},
                 {"peak_tire_temp_rear_C", sim.peak_tire_temp_rear_C},
+                {"thermal_lap_iterations", sim.thermal_lap_iterations},
+                {"thermal_converged", sim.thermal_converged},
+                {"thermal_lap_delta_C", sim.thermal_lap_delta_C},
                 {"avg_tire_temp_front_C", sim.avg_tire_temp_front_C},
                 {"avg_tire_temp_rear_C", sim.avg_tire_temp_rear_C},
                 {"peak_rpm", sim.peak_rpm},

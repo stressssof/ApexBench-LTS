@@ -60,6 +60,9 @@ namespace apexbench {
         if (!std::isfinite(vehicle.regen_efficiency) || vehicle.regen_efficiency <= 0.0 || vehicle.regen_efficiency > 1.0) {
             throw std::runtime_error(context + ": regen_efficiency debe estar en (0, 1]");
         }
+        if (!std::isfinite(vehicle.regen_bias_front) || (std::abs(vehicle.regen_bias_front + 1.0) > 1e-12 && (vehicle.regen_bias_front < 0.0 || vehicle.regen_bias_front > 1.0))) {
+            throw std::runtime_error(context + ": regen_bias_front debe ser -1.0 (auto) o estar en [0, 1]");
+        }
 
         if (vehicle.energy_mode == EnergyMode::Electric) {
             if (!std::isfinite(vehicle.motor_efficiency) || vehicle.motor_efficiency <= 0.0 || vehicle.motor_efficiency > 1.0) {

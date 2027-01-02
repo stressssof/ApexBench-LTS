@@ -109,6 +109,13 @@ namespace apexbench {
         double min_ride_height_m = 0.0;
         double heave_stiffness_front_Npm = 0.0;
         double heave_stiffness_rear_Npm = 0.0;
+        bool use_roll_stiffness_lltd = false;
+        double wheel_rate_front_Npm = 0.0;
+        double wheel_rate_rear_Npm = 0.0;
+        double arb_roll_stiffness_front_Nmprad = 0.0;
+        double arb_roll_stiffness_rear_Nmprad = 0.0;
+        double roll_center_front_m = 0.0;
+        double roll_center_rear_m = 0.0;
 
         double dcl_dh_front_1pm = 0.0;
         double dcl_dh_rear_1pm = 0.0;
@@ -168,8 +175,33 @@ namespace apexbench {
         double initial_soc = 1.0;
         double regen_max_power_W = 0.0;
         double regen_efficiency = 0.80;
+        double regen_bias_front = -1.0;
 
     };
+
+    inline double front_roll_stiffness_Nmprad(const VehicleConfig& v) {
+        return 0.5 * v.wheel_rate_front_Npm * v.track_front_m * v.track_front_m + v.arb_roll_stiffness_front_Nmprad;
+    }
+    inline double rear_roll_stiffness_Nmprad(const VehicleConfig& v) {
+        return 0.5 * v.wheel_rate_rear_Npm * v.track_rear_m * v.track_rear_m + v.arb_roll_stiffness_rear_Nmprad;
+    }
+    inline double roll_axis_height_at_cg_m(const VehicleConfig& v) {
+        return v.front_weight_dist * v.roll_center_front_m + (1.0 - v.front_weight_dist) * v.roll_center_rear_m;
+    }
+    inline double effective_lltd_front(const VehicleConfig& v) {
+        if (!v.use_roll_stiffness_lltd) {
+            return v.lltd_front;
+        }
+        const double kf = front_roll_stiffness_Nmprad(v);
+        const double kr = rear_roll_stiffness_Nmprad(v);
+        const double k_total = kf + kr;
+        if (k_total <= 0.0 || v.cg_height_m <= 0.0) {
+            return v.lltd_front;
+        }
+        const double k_ratio = kf / k_total;
+        const double h_ra = roll_axis_height_at_cg_m(v);
+        return (k_ratio * (v.cg_height_m - h_ra) + v.front_weight_dist * v.roll_center_front_m) / v.cg_height_m;
+    }
 
     struct TrackSegment {
 
@@ -361,7 +393,11 @@ namespace apexbench {
         int max_gear_used = 0;
         std::size_t shift_events = 0;
         double total_shift_time_s = 0.0;
+        double front_brake_limit_fraction = 0.0;
+        double rear_brake_limit_fraction = 0.0;
         double regen_energy_kWh = 0.0;
+        double regen_energy_front_kWh = 0.0;
+        double regen_energy_rear_kWh = 0.0;
         double net_energy_kWh = 0.0;
         double final_soc = 0.0;
         double min_soc = 0.0;
@@ -371,6 +407,9 @@ namespace apexbench {
         double peak_tire_temp_rear_C = 0.0;
         double avg_tire_temp_front_C = 0.0;
         double avg_tire_temp_rear_C = 0.0;
+        int thermal_lap_iterations = 1;
+        bool thermal_converged = true;
+        double thermal_lap_delta_C = 0.0;
     };
 
     struct SimulationResult {
