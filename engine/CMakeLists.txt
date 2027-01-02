@@ -398,4 +398,25 @@ if(BUILD_TESTING)
         COMMAND apexbench_brake_regen_axle_tests
     )
 
+    add_executable(apexbench_thermal_convergence_tests
+        tests/test_thermal_convergence.cpp
+    )
+
+    target_link_libraries(apexbench_thermal_convergence_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_thermal_convergence_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_thermal_convergence_tests)
+
+    add_test(
+        NAME apexbench_thermal_convergence
+        COMMAND apexbench_thermal_convergence_tests
+    )
+
 endif()

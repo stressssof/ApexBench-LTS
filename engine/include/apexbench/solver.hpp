@@ -41,4 +41,17 @@ namespace apexbench {
         SolverModel model
     );
 
+    struct ThermalConvergenceOptions {
+        int max_laps = 15;
+        double temp_tol_C = 0.25;
+    };
+
+    SimulationResult solve_lap_thermal_converged(
+        const VehicleConfig& vehicle,
+        const TrackConfig& track,
+        const TrackGeometry& geometry,
+        SolverModel model,
+        const ThermalConvergenceOptions& options = {}
+    );
+
 }

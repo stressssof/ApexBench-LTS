@@ -407,6 +407,9 @@ namespace apexbench {
         double peak_tire_temp_rear_C = 0.0;
         double avg_tire_temp_front_C = 0.0;
         double avg_tire_temp_rear_C = 0.0;
+        int thermal_lap_iterations = 1;
+        bool thermal_converged = true;
+        double thermal_lap_delta_C = 0.0;
     };
 
     struct SimulationResult {

@@ -2002,4 +2002,64 @@ namespace apexbench {
         return run_solver(vehicle, track, geometry, model);
     }
 
+    SimulationResult solve_lap_thermal_converged(
+        const VehicleConfig& vehicle,
+        const TrackConfig& track,
+        const TrackGeometry& geometry,
+        SolverModel model,
+        const ThermalConvergenceOptions& options
+    ) {
+        if (options.max_laps < 1) {
+            throw std::runtime_error("solve_lap_thermal_converged: max_laps debe ser >= 1");
+        }
+        if (!std::isfinite(options.temp_tol_C) || options.temp_tol_C <= 0.0) {
+            throw std::runtime_error("solve_lap_thermal_converged: temp_tol_C debe ser finito y > 0");
+        }
+
+        if (!vehicle.tire_thermal.enabled || geometry.points.size() < 2) {
+            SimulationResult res = run_solver(vehicle, track, geometry, model);
+            res.summary.thermal_lap_iterations = 1;
+            res.summary.thermal_converged = true;
+            res.summary.thermal_lap_delta_C = 0.0;
+            return res;
+        }
+
+        if (!track.closed_loop) {
+            throw std::runtime_error(
+                "solve_lap_thermal_converged: requiere pista cerrada (closed_loop = true)"
+            );
+        }
+
+        VehicleConfig lap_vehicle = vehicle;
+        SimulationResult res{};
+        int completed_laps = 0;
+        double last_delta_C = 0.0;
+        bool converged = false;
+
+        for (int lap = 1; lap <= options.max_laps; ++lap) {
+            completed_laps = lap;
+            const double start_f = lap_vehicle.tire_thermal.initial_temp_front_C;
+            const double start_r = lap_vehicle.tire_thermal.initial_temp_rear_C;
+
+            res = run_solver(lap_vehicle, track, geometry, model);
+
+            const double end_f = res.summary.final_tire_temp_front_C;
+            const double end_r = res.summary.final_tire_temp_rear_C;
+            last_delta_C = std::max(std::abs(end_f - start_f), std::abs(end_r - start_r));
+
+            if (last_delta_C <= options.temp_tol_C) {
+                converged = true;
+                break;
+            }
+
+            lap_vehicle.tire_thermal.initial_temp_front_C = end_f;
+            lap_vehicle.tire_thermal.initial_temp_rear_C = end_r;
+        }
+
+        res.summary.thermal_lap_iterations = completed_laps;
+        res.summary.thermal_converged = converged;
+        res.summary.thermal_lap_delta_C = last_delta_C;
+        return res;
+    }
+
 }
