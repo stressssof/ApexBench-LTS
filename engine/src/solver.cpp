@@ -125,7 +125,7 @@ namespace apexbench {
             p.front_weight_dist = v.front_weight_dist;
             p.track_front_m = v.track_front_m;
             p.track_rear_m = v.track_rear_m;
-            p.lltd_front = v.lltd_front;
+             p.lltd_front = effective_lltd_front(v);
             p.brake_bias_front = v.brake_bias_front;
             p.q_area = q_area;
             p.cl = v.cl;

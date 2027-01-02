@@ -356,4 +356,25 @@ if(BUILD_TESTING)
         COMMAND apexbench_tire_thermal_tests
     )
 
+    add_executable(apexbench_roll_stiffness_lltd_tests
+        tests/test_roll_stiffness_lltd.cpp
+    )
+
+    target_link_libraries(apexbench_roll_stiffness_lltd_tests
+        PRIVATE
+            apexbench_core
+    )
+
+    target_compile_definitions(apexbench_roll_stiffness_lltd_tests
+        PRIVATE
+            APEXBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    apexbench_set_warnings(apexbench_roll_stiffness_lltd_tests)
+
+    add_test(
+        NAME apexbench_roll_stiffness_lltd
+        COMMAND apexbench_roll_stiffness_lltd_tests
+    )
+
 endif()
